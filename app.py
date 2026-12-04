@@ -264,6 +264,49 @@ CUSTOM_CSS = """
     margin-bottom: 0.2rem;
 }
 
+/* Return Calculator -> Overview: Equal-height flush side-by-side cards (zero scrollbars) */
+.st-key-rc_overview_row [data-testid="stHorizontalBlock"] {
+    align-items: stretch !important;
+}
+.st-key-rc_overview_row [data-testid="stColumn"] {
+    display: flex !important;
+    flex-direction: column !important;
+    align-self: stretch !important;
+}
+.st-key-rc_overview_row [data-testid="stColumn"] > [data-testid="stVerticalBlock"],
+.st-key-rc_overview_row [data-testid="stColumn"] > div,
+.st-key-rc_overview_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"] {
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+.st-key-rc_ov_left_card,
+.st-key-rc_ov_right_card {
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    background-color: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+    padding: 1.1rem 1.25rem !important;
+    overflow: visible !important;
+}
+.st-key-rc_ov_left_card > [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-rc_ov_right_card > [data-testid="stVerticalBlockBorderWrapper"] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+.rc-summary-table,
+.rc-summary-table tr,
+.rc-summary-table td,
+.rc-summary-table th {
+    border-left: none !important;
+    border-right: none !important;
+}
+
 /* Inline Mini KPI Pills inside Tab 3 Control Bar */
 .inline-kpi {
     background: #F8FAFC;
@@ -1163,16 +1206,16 @@ def _color_cf_cell(val: Any) -> str:
 
 def _render_simple_summary_html(res: Dict[str, Any], tax_cfg: TaxConfig) -> str:
     """Build fixed-layout 2-column Simple Return & Tax Summary HTML table (zero wrapping/overflow)."""
-    # Build concise muted cash-head mix note
+    # Build concise single-line muted cash-head mix note
     mix_parts: List[str] = []
     if res["interest_earned_inr"] > 0.5:
         mix_parts.append(f"Int {_fmt_inr_ind(res['interest_earned_inr'], 0)}")
     if res["dividend_earned_inr"] > 0.5:
         mix_parts.append(f"Div {_fmt_inr_ind(res['dividend_earned_inr'], 0)}")
     if res["cap_repay_earned_inr"] > 0.5:
-        mix_parts.append(f"Cap Repay {_fmt_inr_ind(res['cap_repay_earned_inr'], 0)}")
+        mix_parts.append(f"Cap {_fmt_inr_ind(res['cap_repay_earned_inr'], 0)}")
     mix_note = (
-        f"<div style='font-size:11px; color:#64748B; font-weight:400; margin-top:2px;'>"
+        f"<div style='font-size:11px; color:#64748B; font-weight:400; white-space:nowrap; margin-top:2px;'>"
         f"{' · '.join(mix_parts)}</div>"
         if mix_parts
         else ""
@@ -1188,25 +1231,28 @@ def _render_simple_summary_html(res: Dict[str, Any], tax_cfg: TaxConfig) -> str:
         else "N/A (<15d)"
     )
     exit_lbl = (
-        "Estimated Exit Capital Gains Tax"
+        "Exit Capital Gains Tax"
         if tax_cfg.include_exit_cg_tax
-        else "Estimated Exit Capital Gains Tax (Excluded)"
+        else "Exit Capital Gains Tax (Excl.)"
     )
 
-    c1_style = "width:68%; text-align:left; padding:8px 10px; border-bottom:1px solid #E2E8F0; color:#334155;"
+    c1_style = (
+        "width:66%; text-align:left; padding:6px 10px; border:none; "
+        "border-bottom:1px solid #E2E8F0; color:#334155;"
+    )
     c2_style = (
-        "width:32%; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; "
-        "padding:8px 10px; border-bottom:1px solid #E2E8F0; color:#0F172A;"
+        "width:34%; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; "
+        "padding:6px 10px; border:none; border-bottom:1px solid #E2E8F0; color:#0F172A;"
     )
     sec_style = (
         "background:#F1F5F9; color:#475569; font-size:10.5px; font-weight:700; "
-        "text-transform:uppercase; letter-spacing:0.07em; padding:6px 10px; "
-        "border-top:1px solid #CBD5E1; border-bottom:1px solid #CBD5E1; text-align:left;"
+        "text-transform:uppercase; letter-spacing:0.07em; padding:5px 10px; "
+        "border:none; border-top:1px solid #CBD5E1; border-bottom:1px solid #CBD5E1; text-align:left;"
     )
 
     def _row(label_html: str, val_str: str, bold: bool = False, bg: str = "", fg: str = "") -> str:
         w = "font-weight:700;" if bold else "font-weight:500;"
-        bg_css = f"background:{bg};" if bg else ""
+        bg_css = f"background:{bg};" if bg else "background:#FFFFFF;"
         fg_css = f"color:{fg};" if fg else ""
         return (
             f"<tr>"
@@ -1254,7 +1300,7 @@ def _render_simple_summary_html(res: Dict[str, Any], tax_cfg: TaxConfig) -> str:
                 fg=net_fg,
             ),
             _row(
-                "Post-Tax Annualized IRR (XIRR)",
+                "Post-Tax IRR (XIRR)",
                 xirr_str,
                 bold=True,
                 bg="#F8FAFC",
@@ -1264,7 +1310,8 @@ def _render_simple_summary_html(res: Dict[str, Any], tax_cfg: TaxConfig) -> str:
     )
 
     return (
-        "<table style='table-layout:fixed; width:100%; border-collapse:collapse; font-size:0.83rem;'>"
+        "<table class='rc-summary-table' style='table-layout:fixed; width:100%; border-collapse:collapse; "
+        "border:none; background:#FFFFFF; font-size:13px; line-height:1.3;'>"
         f"<tbody>{rows_html}</tbody></table>"
     )
 
@@ -1634,79 +1681,80 @@ def _render_return_calculator_tab(
 
     # --- SUB-TAB 1: Overview ---
     with sub_ov:
-        ov_l, ov_r = st.columns([1.15, 1.0], gap="medium")
+        with st.container(key="rc_overview_row"):
+            ov_l, ov_r = st.columns([1.15, 1.0], gap="medium")
 
-        with ov_l:
-            with st.container(border=True):
-                st.markdown(
-                    "<div class='card-title'>How Your Return Adds Up</div>"
-                    "<div class='card-sub'>Step-by-step bridge from invested capital to net post-tax value.</div>",
-                    unsafe_allow_html=True,
-                )
-                net_post_val = res["total_invested_inr"] + res["post_tax_total_return_inr"]
-                wf_x = ["Invested", "Price Gain", "Cash Payouts", "Payout Tax", "Exit Tax", "Net Value"]
-                wf_y = [
-                    res["total_invested_inr"],
-                    res["unrealized_price_gain_inr"],
-                    res["gross_cash_flow_inr"],
-                    -res["distribution_tax_inr"],
-                    -res["exit_cg_tax_inr"],
-                    net_post_val,
-                ]
-                wf_text = [
-                    _fmt_inr_ind(res["total_invested_inr"], 0),
-                    _fmt_inr_ind(res["unrealized_price_gain_inr"], 0, signed=True),
-                    _fmt_inr_ind(res["gross_cash_flow_inr"], 0, signed=True),
-                    _fmt_inr_ind(-res["distribution_tax_inr"], 0) if res["distribution_tax_inr"] > 0.5 else "₹0",
-                    _fmt_inr_ind(-res["exit_cg_tax_inr"], 0) if res["exit_cg_tax_inr"] > 0.5 else "₹0",
-                    _fmt_inr_ind(net_post_val, 0),
-                ]
-                peak_y = max(
-                    res["total_invested_inr"],
-                    res["total_invested_inr"] + res["unrealized_price_gain_inr"],
-                    res["total_invested_inr"] + res["unrealized_price_gain_inr"] + res["gross_cash_flow_inr"],
-                    net_post_val,
-                )
-
-                fig_wf = go.Figure(
-                    go.Waterfall(
-                        orientation="v",
-                        measure=["absolute", "relative", "relative", "relative", "relative", "total"],
-                        x=wf_x,
-                        y=wf_y,
-                        text=wf_text,
-                        textposition="outside",
-                        textfont=dict(size=10.5, color=NAVY),
-                        connector=dict(line=dict(color="#CBD5E1", width=1.2, dash="dot")),
-                        increasing=dict(marker=dict(color=EMERALD)),
-                        decreasing=dict(marker=dict(color=ROSE)),
-                        totals=dict(marker=dict(color=NAVY)),
-                        hovertemplate="<b>%{x}</b><br>%{text}<extra></extra>",
+            with ov_l:
+                with st.container(border=True, key="rc_ov_left_card"):
+                    st.markdown(
+                        "<div class='card-title'>How Your Return Adds Up</div>"
+                        "<div class='card-sub'>Step-by-step bridge from invested capital to net post-tax value.</div>",
+                        unsafe_allow_html=True,
                     )
-                )
-                fig_wf.update_layout(
-                    height=370,
-                    margin=dict(l=52, r=16, t=24, b=38),
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(0,0,0,0)",
-                    yaxis=dict(
-                        title="Amount (₹)",
-                        range=[0, max(peak_y * 1.15, 100.0)],
-                        gridcolor="#E2E8F0",
-                    ),
-                    xaxis=dict(showgrid=False),
-                    showlegend=False,
-                )
-                st.plotly_chart(fig_wf, width="stretch", config={"displayModeBar": False})
+                    net_post_val = res["total_invested_inr"] + res["post_tax_total_return_inr"]
+                    wf_x = ["Invested", "Price Gain", "Cash Payouts", "Payout Tax", "Exit Tax", "Net Value"]
+                    wf_y = [
+                        res["total_invested_inr"],
+                        res["unrealized_price_gain_inr"],
+                        res["gross_cash_flow_inr"],
+                        -res["distribution_tax_inr"],
+                        -res["exit_cg_tax_inr"],
+                        net_post_val,
+                    ]
+                    wf_text = [
+                        _fmt_inr_ind(res["total_invested_inr"], 0),
+                        _fmt_inr_ind(res["unrealized_price_gain_inr"], 0, signed=True),
+                        _fmt_inr_ind(res["gross_cash_flow_inr"], 0, signed=True),
+                        _fmt_inr_ind(-res["distribution_tax_inr"], 0) if res["distribution_tax_inr"] > 0.5 else "₹0",
+                        _fmt_inr_ind(-res["exit_cg_tax_inr"], 0) if res["exit_cg_tax_inr"] > 0.5 else "₹0",
+                        _fmt_inr_ind(net_post_val, 0),
+                    ]
+                    peak_y = max(
+                        res["total_invested_inr"],
+                        res["total_invested_inr"] + res["unrealized_price_gain_inr"],
+                        res["total_invested_inr"] + res["unrealized_price_gain_inr"] + res["gross_cash_flow_inr"],
+                        net_post_val,
+                    )
 
-        with ov_r:
-            with st.container(border=True):
-                st.markdown(
-                    "<div class='card-title'>Simple Return &amp; Tax Summary</div>"
-                    "<div class='card-sub'>Pre-tax profits, Indian pass-through tax impact, and net IRR.</div>",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(_render_simple_summary_html(res, tax_cfg), unsafe_allow_html=True)
+                    fig_wf = go.Figure(
+                        go.Waterfall(
+                            orientation="v",
+                            measure=["absolute", "relative", "relative", "relative", "relative", "total"],
+                            x=wf_x,
+                            y=wf_y,
+                            text=wf_text,
+                            textposition="outside",
+                            textfont=dict(size=10.5, color=NAVY),
+                            connector=dict(line=dict(color="#CBD5E1", width=1.2, dash="dot")),
+                            increasing=dict(marker=dict(color=EMERALD)),
+                            decreasing=dict(marker=dict(color=ROSE)),
+                            totals=dict(marker=dict(color=NAVY)),
+                            hovertemplate="<b>%{x}</b><br>%{text}<extra></extra>",
+                        )
+                    )
+                    fig_wf.update_layout(
+                        height=430,
+                        margin=dict(l=45, r=15, t=22, b=36),
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        plot_bgcolor="rgba(0,0,0,0)",
+                        yaxis=dict(
+                            title="Amount (₹)",
+                            range=[0, max(peak_y * 1.15, 100.0)],
+                            gridcolor="#E2E8F0",
+                        ),
+                        xaxis=dict(showgrid=False),
+                        showlegend=False,
+                    )
+                    st.plotly_chart(fig_wf, width="stretch", config={"displayModeBar": False})
+
+            with ov_r:
+                with st.container(border=True, key="rc_ov_right_card"):
+                    st.markdown(
+                        "<div class='card-title'>Simple Return &amp; Tax Summary</div>"
+                        "<div class='card-sub'>Pre-tax profits, Indian pass-through tax impact, and net IRR.</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(_render_simple_summary_html(res, tax_cfg), unsafe_allow_html=True)
 
     # --- SUB-TAB 2: Cash Flows ---
     with sub_cf:
