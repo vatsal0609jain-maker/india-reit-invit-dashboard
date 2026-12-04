@@ -1,0 +1,21 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments & environment variables
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Note: Explicitly do NOT ignore data/reit_invit.db or data/trust_profiles.json
+# so Streamlit Community Cloud serves the prebuilt SQLite database immediately on deploy.

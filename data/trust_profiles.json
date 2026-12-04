@@ -1,0 +1,756 @@
+{
+  "EMBASSY": {
+    "trust_id": "EMBASSY",
+    "name": "Embassy Office Parks REIT",
+    "short_name": "Embassy REIT",
+    "nse_symbol": "EMBASSY",
+    "bse_code": "542602",
+    "category": "REIT",
+    "sub_sector": "Commercial Office",
+    "sponsor": "Embassy Property Developments & Blackstone (formerly co-sponsor)",
+    "listing_date": "2019-04-01",
+    "published_nav_inr": 524.74,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 31.0,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 93.0,
+    "wale_years": 8.3,
+    "portfolio_summary": "India's first and benchmark commercial office REIT (~51 msf across Bengaluru, Mumbai, Pune, NCR, and Chennai) with strong Global Capability Centre (GCC) tenant demand. Portfolio benefits from embedded mark-to-market rental upside, a 5.6 msf active development pipeline, and diversified blue-chip occupancy.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-11",
+        "total_dpu_inr": 6.47,
+        "interest_inr": 1.62,
+        "dividend_inr": 2.46,
+        "capital_repayment_inr": 2.39,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-04-30",
+        "total_dpu_inr": 6.5,
+        "interest_inr": 1.65,
+        "dividend_inr": 2.48,
+        "capital_repayment_inr": 2.37,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-04",
+        "total_dpu_inr": 6.31,
+        "interest_inr": 1.58,
+        "dividend_inr": 2.4,
+        "capital_repayment_inr": 2.33,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-10-30",
+        "total_dpu_inr": 7.07,
+        "interest_inr": 1.77,
+        "dividend_inr": 2.69,
+        "capital_repayment_inr": 2.61,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹524.74) and quarterly total DPUs verified against Q2 FY27 press release & exchange filings; cross-check quarterly tax-head splits and Net Debt/GAV (31.0%) against Q2 FY27 supplementary databook."
+  },
+  "MINDSPACE": {
+    "trust_id": "MINDSPACE",
+    "name": "Mindspace Business Parks REIT",
+    "short_name": "Mindspace REIT",
+    "nse_symbol": "MINDSPACE",
+    "bse_code": "543217",
+    "category": "REIT",
+    "sub_sector": "Commercial Office",
+    "sponsor": "K Raheja Corp Group",
+    "listing_date": "2020-08-07",
+    "published_nav_inr": 565.1,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 29.1,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 93.8,
+    "wale_years": 7.1,
+    "portfolio_summary": "Grade-A integrated business parks spanning ~38 msf across Mumbai Metropolitan Region, Hyderabad, Pune, and Chennai, backed by K Raheja Corp. Delivers predominantly tax-exempt dividend distributions supported by high like-for-like occupancy (96.1%) and ~23% portfolio mark-to-market re-leasing potential.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-01-30",
+        "total_dpu_inr": 5.83,
+        "interest_inr": 0.58,
+        "dividend_inr": 4.9,
+        "capital_repayment_inr": 0.35,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-05",
+        "total_dpu_inr": 6.64,
+        "interest_inr": 0.66,
+        "dividend_inr": 5.58,
+        "capital_repayment_inr": 0.4,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-07",
+        "total_dpu_inr": 6.67,
+        "interest_inr": 0.67,
+        "dividend_inr": 5.6,
+        "capital_repayment_inr": 0.4,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-05",
+        "total_dpu_inr": 6.67,
+        "interest_inr": 0.67,
+        "dividend_inr": 5.6,
+        "capital_repayment_inr": 0.4,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹565.10), Net Debt/MV (29.1%), committed occupancy (93.8% overall / 96.1% LFL), and quarterly total DPUs verified against Q2 FY27 investor presentation; cross-check exact Form 64B tax-head splits."
+  },
+  "BIRET": {
+    "trust_id": "BIRET",
+    "name": "Brookfield India Real Estate Trust",
+    "short_name": "Brookfield REIT",
+    "nse_symbol": "BIRET",
+    "bse_code": "543261",
+    "category": "REIT",
+    "sub_sector": "Commercial Office",
+    "sponsor": "Brookfield Asset Management",
+    "listing_date": "2021-02-16",
+    "published_nav_inr": 392.38,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 26.5,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 93.0,
+    "wale_years": 7.2,
+    "portfolio_summary": "India's only 100% institutionally managed commercial office REIT (~37.2 msf across Mumbai, Gurugram, Noida, Delhi, Bengaluru, and Kolkata; GAV ₹60,400 Cr). Supported by Brookfield Asset Management, disciplined post-QIP deleveraging, and high tax-deferred SPV debt repayment plus dividend mix.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-03",
+        "total_dpu_inr": 5.4,
+        "interest_inr": 1.56,
+        "dividend_inr": 0.92,
+        "capital_repayment_inr": 2.86,
+        "other_inr": 0.06
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-14",
+        "total_dpu_inr": 5.5,
+        "interest_inr": 1.6,
+        "dividend_inr": 0.88,
+        "capital_repayment_inr": 2.96,
+        "other_inr": 0.06
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-13",
+        "total_dpu_inr": 5.6,
+        "interest_inr": 1.55,
+        "dividend_inr": 1.45,
+        "capital_repayment_inr": 2.48,
+        "other_inr": 0.12
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-05",
+        "total_dpu_inr": 5.7,
+        "interest_inr": 1.54,
+        "dividend_inr": 1.72,
+        "capital_repayment_inr": 2.24,
+        "other_inr": 0.2
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹392.38), Q4 FY26 and Q2 FY27 exact tax splits verified against NSE/BSE corporate action filings; cross-check Q3 FY26/Q1 FY27 splits and consolidated LTV (26.5%) against Q2 FY27 earnings deck."
+  },
+  "NXST": {
+    "trust_id": "NXST",
+    "name": "Nexus Select Trust",
+    "short_name": "Nexus Select",
+    "nse_symbol": "NXST",
+    "bse_code": "543913",
+    "category": "REIT",
+    "sub_sector": "Retail Malls",
+    "sponsor": "Blackstone Group (Wynford Investments)",
+    "listing_date": "2023-05-19",
+    "published_nav_inr": 171.7,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 20.0,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 97.0,
+    "wale_years": 4.9,
+    "portfolio_summary": "India's sole listed retail consumption REIT owning 19 Grade-A urban consumption centres across 15 cities (10.7 msf retail GLA; GAV ₹31,769 Cr). Offers direct domestic consumption beta via turnover-linked rentals, 97% leasing occupancy, and conservative 20% SEBI LTV.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-05",
+        "total_dpu_inr": 2.367,
+        "interest_inr": 0.89,
+        "dividend_inr": 1.18,
+        "capital_repayment_inr": 0.289,
+        "other_inr": 0.008
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-15",
+        "total_dpu_inr": 2.286,
+        "interest_inr": 0.753,
+        "dividend_inr": 1.28,
+        "capital_repayment_inr": 0.245,
+        "other_inr": 0.008
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-06",
+        "total_dpu_inr": 2.442,
+        "interest_inr": 0.96,
+        "dividend_inr": 1.14,
+        "capital_repayment_inr": 0.334,
+        "other_inr": 0.008
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-06",
+        "total_dpu_inr": 2.367,
+        "interest_inr": 0.985,
+        "dividend_inr": 1.051,
+        "capital_repayment_inr": 0.324,
+        "other_inr": 0.007
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹171.70), 97.0% leasing occupancy, 20.0% SEBI LTV, and Q4 FY26 & Q2 FY27 exact tax splits verified against Q2 FY27 filing; cross-check Q3 FY26/Q1 FY27 splits and retail WALE."
+  },
+  "KRT": {
+    "trust_id": "KRT",
+    "name": "Knowledge Realty Trust",
+    "short_name": "Knowledge Realty",
+    "nse_symbol": "KRT",
+    "bse_code": "544481",
+    "category": "REIT",
+    "sub_sector": "Commercial Office",
+    "sponsor": "Sattva Group & Blackstone",
+    "listing_date": "2025-08-18",
+    "published_nav_inr": 127.0,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 18.0,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 93.0,
+    "wale_years": 7.9,
+    "portfolio_summary": "India's largest and most geographically diversified office REIT by GAV (₹68,863 Cr across Hyderabad, Mumbai, Bengaluru, Chennai, Gurugram, and GIFT City), jointly sponsored by Sattva Group and Blackstone. Features low 18% leverage, long 7.9-year WALE, and strong GCC leasing momentum.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q2 FY26",
+        "ex_date": "2025-11-13",
+        "total_dpu_inr": 1.556,
+        "interest_inr": 0.545,
+        "dividend_inr": 0.622,
+        "capital_repayment_inr": 0.389,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-10",
+        "total_dpu_inr": 1.568,
+        "interest_inr": 0.549,
+        "dividend_inr": 0.627,
+        "capital_repayment_inr": 0.392,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-15",
+        "total_dpu_inr": 1.616,
+        "interest_inr": 0.566,
+        "dividend_inr": 0.646,
+        "capital_repayment_inr": 0.404,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-07-31",
+        "total_dpu_inr": 1.695,
+        "interest_inr": 0.593,
+        "dividend_inr": 0.678,
+        "capital_repayment_inr": 0.424,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-06",
+        "total_dpu_inr": 1.723,
+        "interest_inr": 0.603,
+        "dividend_inr": 0.689,
+        "capital_repayment_inr": 0.431,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹127.00), listing date (Aug 2025), and quarterly total DPUs verified against Q2 FY27 earnings & BSE filings; cross-check exact Form 64B tax-head splits and LTV (18.0%) against Q2 FY27 investor presentation."
+  },
+  "BAGMANE": {
+    "trust_id": "BAGMANE",
+    "name": "Bagmane Prime Office REIT",
+    "short_name": "Bagmane REIT",
+    "nse_symbol": "BAGMANE",
+    "bse_code": "544758",
+    "category": "REIT",
+    "sub_sector": "Commercial Office",
+    "sponsor": "Bagmane Group & Blackstone",
+    "listing_date": "2026-05-14",
+    "published_nav_inr": 113.6,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 4.0,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Committed Occupancy (%)",
+    "operational_metric_value": 99.0,
+    "wale_years": 6.8,
+    "portfolio_summary": "Pure-play Bengaluru Grade-A business park REIT (20.3 msf total / 16.7 msf completed across six flagship campuses) listed in May 2026. Leads the sector with 99.0% committed occupancy, ~89-90% NOI margins, and ultra-low 4.0% LTV providing ₹18,000+ Cr debt headroom for a 47+ msf ROFO pipeline.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-14",
+        "total_dpu_inr": 1.5,
+        "interest_inr": 0.42,
+        "dividend_inr": 0.78,
+        "capital_repayment_inr": 0.3,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-05",
+        "total_dpu_inr": 1.55,
+        "interest_inr": 0.43,
+        "dividend_inr": 0.81,
+        "capital_repayment_inr": 0.31,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹113.60), 99.0% occupancy, 4.0% LTV, and H1 FY27 DPUs (₹1.50 Q1 + ₹1.55 Q2 = ₹3.05; only 2 quarters post-May 2026 IPO) verified against Q2 FY27 earnings release; cross-check tax-head splits and WALE."
+  },
+  "INDIGRID": {
+    "trust_id": "INDIGRID",
+    "name": "India Grid Trust (IndiGrid)",
+    "short_name": "IndiGrid",
+    "nse_symbol": "INDIGRID",
+    "bse_code": "540565",
+    "category": "InvIT",
+    "sub_sector": "Power Transmission & Solar",
+    "sponsor": "KKR (Esoteric II Pte. Ltd.)",
+    "listing_date": "2017-06-06",
+    "published_nav_inr": 138.48,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 60.4,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 26.8,
+    "wale_years": null,
+    "portfolio_summary": "India's premier KKR-sponsored power sector InvIT managing ₹33,667 Cr AUM across 55 transmission lines (~10,237 ckm), 18 substations, ~1.5 GWp solar, and ~2.5 GWh BESS. Backed by availability-based 35-year TSAs (99.4% availability) and FY27 DPU guidance of ₹16.48/unit, offset by higher leverage (60.4% Net Debt/AUM).",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-17",
+        "total_dpu_inr": 4.0,
+        "interest_inr": 3.04,
+        "dividend_inr": 0.2,
+        "capital_repayment_inr": 0.72,
+        "other_inr": 0.04
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-19",
+        "total_dpu_inr": 4.0,
+        "interest_inr": 3.02,
+        "dividend_inr": 0.22,
+        "capital_repayment_inr": 0.72,
+        "other_inr": 0.04
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-17",
+        "total_dpu_inr": 4.12,
+        "interest_inr": 3.13,
+        "dividend_inr": 0.21,
+        "capital_repayment_inr": 0.74,
+        "other_inr": 0.04
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-11",
+        "total_dpu_inr": 4.12,
+        "interest_inr": 3.12,
+        "dividend_inr": 0.22,
+        "capital_repayment_inr": 0.74,
+        "other_inr": 0.04
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹138.48), Net Debt/AUM (60.4%), AUM (₹33,667 Cr), and quarterly DPUs verified against Q2 FY27 BSE/NSE filings; cross-check exact Form 64B interest/dividend/RoC splits and weighted residual TSA life."
+  },
+  "PGINVIT": {
+    "trust_id": "PGINVIT",
+    "name": "POWERGRID Infrastructure Investment Trust",
+    "short_name": "PGInvIT",
+    "nse_symbol": "PGINVIT",
+    "bse_code": "543290",
+    "category": "InvIT",
+    "sub_sector": "Power Transmission",
+    "sponsor": "Power Grid Corporation of India (PGCIL)",
+    "listing_date": "2021-05-14",
+    "published_nav_inr": 91.74,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 4.7,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 27.5,
+    "wale_years": null,
+    "portfolio_summary": "PSU-sponsored pure-play interstate power transmission InvIT operating 5 TBCB SPVs (~3,699 ckm, 99.98% average availability) with sovereign-linked PGCIL backing and near-zero net leverage (~4.7%). Maintains steady ₹12.00/unit FY27 DPU guidance, with key monitorable being the scheduled FY28 tariff step-down and acquisition pace.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-12",
+        "total_dpu_inr": 3.0,
+        "interest_inr": 2.01,
+        "dividend_inr": 0.54,
+        "capital_repayment_inr": 0.42,
+        "other_inr": 0.03
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-20",
+        "total_dpu_inr": 3.0,
+        "interest_inr": 1.98,
+        "dividend_inr": 0.57,
+        "capital_repayment_inr": 0.42,
+        "other_inr": 0.03
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-07-31",
+        "total_dpu_inr": 3.0,
+        "interest_inr": 1.95,
+        "dividend_inr": 0.6,
+        "capital_repayment_inr": 0.42,
+        "other_inr": 0.03
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-17",
+        "total_dpu_inr": 3.0,
+        "interest_inr": 1.95,
+        "dividend_inr": 0.6,
+        "capital_repayment_inr": 0.42,
+        "other_inr": 0.03
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹91.74), Net Debt/AUM (~4.7%), and ₹3.00 quarterly DPUs verified against Q2 FY27 BSE/NSE filings; cross-check exact Form 64B interest/dividend/RoC splits and residual TSA life."
+  },
+  "IRBINVIT": {
+    "trust_id": "IRBINVIT",
+    "name": "IRB InvIT Fund",
+    "short_name": "IRB InvIT",
+    "nse_symbol": "IRBINVIT",
+    "bse_code": "540526",
+    "category": "InvIT",
+    "sub_sector": "Roads & Highways",
+    "sponsor": "IRB Infrastructure Developers",
+    "listing_date": "2017-05-18",
+    "published_nav_inr": 75.46,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 43.5,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 17.0,
+    "wale_years": null,
+    "portfolio_summary": "India's first publicly listed road InvIT, holding 11 operational BOT toll and HAM highway assets (~5,314 lane-km) refreshed via major FY26-Q2 FY27 acquisitions worth ₹14,200+ Cr. Extends average concession life to ~17 years while trading at a steep discount to KPMG H1 FY27 NAV (₹75.46) with double-digit distribution yield.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-16",
+        "total_dpu_inr": 1.5,
+        "interest_inr": 1.35,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.15,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-20",
+        "total_dpu_inr": 1.6,
+        "interest_inr": 1.35,
+        "dividend_inr": 0.1,
+        "capital_repayment_inr": 0.15,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-07-28",
+        "total_dpu_inr": 1.625,
+        "interest_inr": 1.475,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.15,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-03",
+        "total_dpu_inr": 1.625,
+        "interest_inr": 1.475,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.15,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 KPMG NAV (₹75.46) and Q2 FY27 exact tax split (₹1.475 interest + ₹0.15 RoC = ₹1.625) verified against BSE/NSE filings; cross-check post-acquisition Net Debt/Value (43.5%) and Q3-Q4 FY26 splits."
+  },
+  "CUBEINVIT": {
+    "trust_id": "CUBEINVIT",
+    "name": "Cube Highways Trust",
+    "short_name": "Cube Highways",
+    "nse_symbol": "CUBEINVIT",
+    "bse_code": "543899",
+    "category": "InvIT",
+    "sub_sector": "Roads & Highways",
+    "sponsor": "I Squared Capital, ADIA, BCI & Mubadala",
+    "listing_date": "2023-04-21",
+    "published_nav_inr": 149.7,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 44.4,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 16.5,
+    "wale_years": null,
+    "portfolio_summary": "Sovereign- and global-pension-backed highway InvIT managing 27 diversified toll and annuity assets (AUM ~₹36,659 Cr) across India's high-traffic corridors. Raised FY27 DPU guidance to ₹15.50/unit on strong H1 traffic growth and 99.9% NDCF payout discipline, with 44.4% Net Debt/EV.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-04",
+        "total_dpu_inr": 4.1,
+        "interest_inr": 1.9,
+        "dividend_inr": 0.45,
+        "capital_repayment_inr": 1.7,
+        "other_inr": 0.05
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-27",
+        "total_dpu_inr": 3.57,
+        "interest_inr": 1.65,
+        "dividend_inr": 0.4,
+        "capital_repayment_inr": 1.48,
+        "other_inr": 0.04
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-19",
+        "total_dpu_inr": 3.95,
+        "interest_inr": 1.83,
+        "dividend_inr": 0.44,
+        "capital_repayment_inr": 1.63,
+        "other_inr": 0.05
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-10-30",
+        "total_dpu_inr": 3.79,
+        "interest_inr": 1.76,
+        "dividend_inr": 0.42,
+        "capital_repayment_inr": 1.56,
+        "other_inr": 0.05
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹149.70), Net Debt/EV (44.42%), FY27 DPU guidance (₹15.50), and quarterly total DPUs verified against Q2 FY27 earnings presentation; cross-check exact Form 64B tax-head splits and residual concession life."
+  },
+  "CAPINVIT": {
+    "trust_id": "CAPINVIT",
+    "name": "Capital Infra Trust",
+    "short_name": "Capital Infra",
+    "nse_symbol": "CAPINVIT",
+    "bse_code": "544338",
+    "category": "InvIT",
+    "sub_sector": "Roads & Highways",
+    "sponsor": "Gawar Construction Limited",
+    "listing_date": "2025-01-17",
+    "published_nav_inr": 73.1,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 40.3,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 11.4,
+    "wale_years": null,
+    "portfolio_summary": "Gawar Construction-sponsored NHAI HAM highway InvIT (AUM ₹6,489 Cr as of Sep 2026) generating predictable semi-annual sovereign annuity cash flows across operational highway SPVs. Offers a high tax-efficient distribution profile (~57% capital repayment) and 40.3% Net Debt/EV with ROFO expansion pipeline.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-14",
+        "total_dpu_inr": 2.3,
+        "interest_inr": 0.69,
+        "dividend_inr": 0.3,
+        "capital_repayment_inr": 1.31,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-22",
+        "total_dpu_inr": 2.4,
+        "interest_inr": 0.72,
+        "dividend_inr": 0.31,
+        "capital_repayment_inr": 1.37,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-07-24",
+        "total_dpu_inr": 2.32,
+        "interest_inr": 0.7,
+        "dividend_inr": 0.3,
+        "capital_repayment_inr": 1.32,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-18",
+        "total_dpu_inr": 2.3,
+        "interest_inr": 0.69,
+        "dividend_inr": 0.3,
+        "capital_repayment_inr": 1.31,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹73.10), Net Debt/EV (40.31%), Q4 FY26 (₹2.40), Q1 FY27 (₹2.32), and Q2 FY27 (₹2.30) DPUs verified against Q2 FY27 NSE press release; cross-check Q3 FY26 ex-date/DPU and exact Form 64B splits. Yahoo Finance price history is thin (<60 trading days)."
+  },
+  "NHIT": {
+    "trust_id": "NHIT",
+    "name": "National Highways Infra Trust",
+    "short_name": "NHIT",
+    "nse_symbol": "NHIT",
+    "bse_code": "543385",
+    "category": "InvIT",
+    "sub_sector": "Roads & Highways",
+    "sponsor": "National Highways Authority of India (NHAI)",
+    "listing_date": "2021-11-10",
+    "published_nav_inr": 159.35,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 45.8,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 23.0,
+    "wale_years": null,
+    "portfolio_summary": "India's largest road InvIT by enterprise value (~₹58,245 Cr across 28 toll highway assets spanning 2,653 km / 13,315 lane-km in 13 states), sponsored directly by NHAI with CPPIB and OTPP as anchor investors. Features long 23-year weighted concession life and visible multi-round NHAI Project Ascent monetisation pipeline.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-01-30",
+        "total_dpu_inr": 2.744,
+        "interest_inr": 2.733,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.011
+      },
+      {
+        "quarter": "Q4 FY26 (Interim)",
+        "ex_date": "2026-03-20",
+        "total_dpu_inr": 1.16,
+        "interest_inr": 1.157,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.003
+      },
+      {
+        "quarter": "Q4 FY26 (Final)",
+        "ex_date": "2026-05-15",
+        "total_dpu_inr": 1.97,
+        "interest_inr": 1.96,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.01
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-12",
+        "total_dpu_inr": 3.187,
+        "interest_inr": 3.179,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.008
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-12",
+        "total_dpu_inr": 2.529,
+        "interest_inr": 2.518,
+        "dividend_inr": 0.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.011
+      }
+    ],
+    "data_source_note": "Distributions and tax-head splits verified directly against official NSE Corporate Actions disclosures (TTM ₹11.59 across 5 payouts including interim Mar-2026). Cross-check NAV (₹159.35 Q1 FY27 pre-dist baseline) against final Nov 6, 2026 EY valuation report."
+  },
+  "INDUSINVIT": {
+    "trust_id": "INDUSINVIT",
+    "name": "Indus Infra Trust",
+    "short_name": "Indus Infra",
+    "nse_symbol": "INDUSINVIT",
+    "bse_code": "544137",
+    "category": "InvIT",
+    "sub_sector": "Roads & Highways",
+    "sponsor": "GR Infraprojects (Aadharshila Infratech)",
+    "listing_date": "2024-03-12",
+    "published_nav_inr": 124.22,
+    "nav_as_of_date": "2026-09-30",
+    "net_debt_to_gav_pct": 48.1,
+    "credit_rating": "AAA / Stable",
+    "operational_metric_label": "Avg. Residual Concession / TSA Life (Yrs)",
+    "operational_metric_value": 11.8,
+    "wale_years": null,
+    "portfolio_summary": "Formerly Bharat Highways InvIT, India's flagship pure-play NHAI Hybrid Annuity Model (HAM) InvIT managing 17 operational highway SPVs (~4,495 lane-km; AUM ₹12,862 Cr) with zero direct traffic volume risk. Delivers predictable near-sovereign annuity cash flows (~₹14.00 TTM DPU) with zero SPV-level external debt.",
+    "quarterly_distributions": [
+      {
+        "quarter": "Q3 FY26",
+        "ex_date": "2026-02-06",
+        "total_dpu_inr": 3.4,
+        "interest_inr": 2.4,
+        "dividend_inr": 1.0,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q4 FY26",
+        "ex_date": "2026-05-05",
+        "total_dpu_inr": 3.5,
+        "interest_inr": 2.45,
+        "dividend_inr": 1.05,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q1 FY27",
+        "ex_date": "2026-08-10",
+        "total_dpu_inr": 3.55,
+        "interest_inr": 2.5,
+        "dividend_inr": 1.05,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.0
+      },
+      {
+        "quarter": "Q2 FY27",
+        "ex_date": "2026-11-06",
+        "total_dpu_inr": 3.55,
+        "interest_inr": 2.5,
+        "dividend_inr": 1.05,
+        "capital_repayment_inr": 0.0,
+        "other_inr": 0.0
+      }
+    ],
+    "data_source_note": "H1 FY27 NAV (₹124.22), consolidated debt (₹6,182 Cr / ₹12,862 Cr AUM = 48.1%), and Q2 FY27 exact tax split (₹2.50 interest + ₹1.05 dividend = ₹3.55) verified against Q2 FY27 earnings transcript & BSE filing; cross-check Q3-Q4 FY26 splits."
+  }
+}
