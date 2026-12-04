@@ -508,3 +508,271 @@ def export_audit_excel_bytes(db_path: Path = DB_PATH) -> bytes:
     """Convenience helper returning raw `.xlsx` bytes for Streamlit download buttons."""
     buf, _ = generate_audit_excel(db_path=db_path)
     return buf.getvalue()
+
+
+def build_personal_return_excel(
+    calc_result: Dict[str, Any],
+    trust_name: str,
+    tax_config: Any,
+) -> bytes:
+    """Build a 2-sheet Personal Return & Live `=XIRR()` Audit `.xlsx` workbook.
+
+    Sheet 1 (`Return_Summary`):
+        Position inputs, Indian REIT/InvIT tax assumptions, Pre-Tax vs. Post-Tax
+        reconciliation with live Excel `=XIRR(...)` formulas referencing Sheet 2,
+        `0.00%` Python-vs-Excel variance checks, and Per-Tranche Breakdown table.
+    Sheet 2 (`XIRR_Cash_Flows`):
+        Exact chronological cash flow vector (`Date` as true Excel serial,
+        `Event Type`, `Description`, `Pre-Tax Cash Flow (₹)`, `Post-Tax Cash Flow (₹)`,
+        `Distribution Tax (₹)`, `Eligible Units`).
+    """
+    output = BytesIO()
+    workbook = xlsxwriter.Workbook(
+        output,
+        {"in_memory": True, "nan_inf_to_errors": True},
+    )
+    fmts = _build_formats(workbook)
+
+    title_fmt = workbook.add_format(
+        {
+            "font_name": "Calibri",
+            "font_size": 14,
+            "bold": True,
+            "font_color": "#FFFFFF",
+            "bg_color": "#0F172A",
+            "valign": "vcenter",
+            "indent": 1,
+        }
+    )
+    sec_fmt = workbook.add_format(
+        {
+            "font_name": "Calibri",
+            "font_size": 11,
+            "bold": True,
+            "font_color": "#0F172A",
+            "bg_color": "#E2E8F0",
+            "border": 1,
+            "border_color": "#CBD5E1",
+            "valign": "vcenter",
+        }
+    )
+    lbl_fmt = workbook.add_format(
+        {
+            "font_name": "Calibri",
+            "font_size": 11,
+            "bold": True,
+            "font_color": "#334155",
+            "bg_color": "#F8FAFC",
+            "border": 1,
+            "border_color": "#CBD5E1",
+            "valign": "vcenter",
+        }
+    )
+
+    # Extract tax config attributes cleanly from dataclass or dict
+    if isinstance(tax_config, dict):
+        slab_pct = float(tax_config.get("slab_rate_pct", 30.0))
+        inc_cess = bool(tax_config.get("include_cess", True))
+        div_mode = str(tax_config.get("dividend_tax_mode", "Exempt (FY27 Rule)"))
+        inc_exit_cg = bool(tax_config.get("include_exit_cg_tax", True))
+        app_ltcg_ex = bool(tax_config.get("apply_ltcg_exemption", False))
+    else:
+        slab_pct = float(getattr(tax_config, "slab_rate_pct", 30.0))
+        inc_cess = bool(getattr(tax_config, "include_cess", True))
+        div_mode = str(getattr(tax_config, "dividend_tax_mode", "Exempt (FY27 Rule)"))
+        inc_exit_cg = bool(getattr(tax_config, "include_exit_cg_tax", True))
+        app_ltcg_ex = bool(getattr(tax_config, "apply_ltcg_exemption", False))
+
+    xirr_df: pd.DataFrame = calc_result["xirr_schedule_df"]
+    tranche_df: pd.DataFrame = calc_result["tranche_summary_df"]
+    last_cf_excel_row = len(xirr_df) + 1  # Row 1 is header; data rows are 2..N
+
+    # =========================================================================
+    # SHEET 1 — Return_Summary
+    # =========================================================================
+    ws1 = workbook.add_worksheet("Return_Summary")
+    ws1.freeze_panes(2, 0)
+    ws1.set_row(0, 30)
+    ws1.merge_range(
+        0, 0, 0, 11,
+        f"Personal Return & Multi-Tranche Post-Tax XIRR Audit — {trust_name}",
+        title_fmt,
+    )
+
+    # Left Block (Cols A-B): Position & Tax Assumptions
+    # Right Block (Cols D-F): Return & Live Excel XIRR Reconciliation
+    ws1.set_row(2, 24)
+    ws1.merge_range(2, 0, 2, 1, "Position & Tax Assumptions", sec_fmt)
+    ws1.merge_range(2, 3, 2, 5, "Return & Live Excel =XIRR() Reconciliation", sec_fmt)
+
+    assumptions_rows: List[Tuple[str, Any, str]] = [
+        ("Trust", trust_name, "text"),
+        ("Valuation Date", calc_result["latest_price_date"], "date"),
+        ("Latest Close (₹)", calc_result["latest_price_inr"], "inr"),
+        ("Total Units Held", calc_result["total_units"], "num2"),
+        ("Weighted Avg Buy Price (₹)", calc_result["weighted_avg_buy_price"], "inr"),
+        ("Total Invested (₹)", calc_result["total_invested_inr"], "inr"),
+        ("Adjusted Cost Basis u/s 48 (₹)", calc_result["adjusted_cost_basis_inr"], "inr"),
+        ("Marginal Tax Slab", slab_pct / 100.0, "pct"),
+        ("4% Health & Edu Cess", "Included (1.04x)" if inc_cess else "Excluded", "text"),
+        ("Dividend Tax Mode", div_mode, "text"),
+        ("Exit Capital Gains Tax", "Included (MTM)" if inc_exit_cg else "Excluded", "text"),
+        ("Sec 112A ₹1.25L Exemption", "Applied" if app_ltcg_ex else "Not Applied (Conservative)", "text"),
+    ]
+
+    for i, (lbl, val, kind) in enumerate(assumptions_rows):
+        r = 3 + i
+        ws1.set_row(r, 20)
+        ws1.write_string(r, 0, lbl, lbl_fmt)
+        if kind == "date":
+            _write_optional_date(ws1, r, 1, val, fmts["date_even"])
+        elif kind == "inr":
+            _write_optional_number(ws1, r, 1, val, fmts["inr_even"])
+        elif kind == "pct":
+            _write_optional_number(ws1, r, 1, val, fmts["pct_even"])
+        elif kind == "num2":
+            _write_optional_number(ws1, r, 1, val, fmts["num2_even"])
+        else:
+            ws1.write_string(r, 1, str(val), fmts["text_even"])
+
+    # Reconciliation Table Headers (Row 3, Cols D..F)
+    ws1.write(3, 3, "Metric", fmts["header"])
+    ws1.write(3, 4, "Pre-Tax", fmts["header"])
+    ws1.write(3, 5, "Post-Tax", fmts["header"])
+
+    pre_xirr_dec = _pct_decimal(calc_result["pre_tax_xirr_pct"])
+    post_xirr_dec = _pct_decimal(calc_result["post_tax_xirr_pct"])
+    has_xirr = len(xirr_df) >= 2 and pre_xirr_dec is not None and post_xirr_dec is not None
+
+    recon_static: List[Tuple[str, Any, Any, str]] = [
+        ("Current / Net Exit Value (₹)", calc_result["current_value_inr"], calc_result["current_value_inr"] - calc_result["exit_cg_tax_inr"], "inr"),
+        ("Unrealized Price Gain (₹)", calc_result["unrealized_price_gain_inr"], calc_result["unrealized_price_gain_inr"], "inr"),
+        ("Cash Distributions Earned (₹)", calc_result["gross_cash_flow_inr"], calc_result["net_cash_flow_inr"], "inr"),
+        ("Distribution Tax Paid (₹)", 0.0, -calc_result["distribution_tax_inr"], "inr"),
+        ("Hypothetical Exit CG Tax (₹)", 0.0, -calc_result["exit_cg_tax_inr"], "inr"),
+        ("Total Rupee Return (₹)", calc_result["pre_tax_total_return_inr"], calc_result["post_tax_total_return_inr"], "inr"),
+        ("Total Absolute Return (%)", _pct_decimal(calc_result["pre_tax_total_return_pct"]), _pct_decimal(calc_result["post_tax_total_return_pct"]), "pct_signed"),
+        ("Effective Yield on Cost (%)", _pct_decimal(calc_result["effective_yield_on_cost_pct"]), _pct_decimal(calc_result["effective_yield_on_cost_pct"]), "pct"),
+    ]
+
+    for idx_r, (lbl, v_pre, v_post, kind) in enumerate(recon_static):
+        r = 4 + idx_r
+        sfx = "_even" if idx_r % 2 == 0 else "_odd"
+        ws1.write_string(r, 3, lbl, lbl_fmt)
+        fmt_key = f"{kind}{sfx}"
+        _write_optional_number(ws1, r, 4, v_pre, fmts[fmt_key])
+        _write_optional_number(ws1, r, 5, v_post, fmts[fmt_key])
+
+    # Rows 12..14 (0-indexed): Python XIRR, Live Excel =XIRR(), and Variance Check
+    r_py_xirr = 12   # Excel row 13
+    r_xl_xirr = 13   # Excel row 14
+    r_var_chk = 14   # Excel row 15
+
+    ws1.write_string(r_py_xirr, 3, "Python Engine XIRR (%)", lbl_fmt)
+    _write_optional_number(ws1, r_py_xirr, 4, pre_xirr_dec, fmts["pct_signed_even"])
+    _write_optional_number(ws1, r_py_xirr, 5, post_xirr_dec, fmts["pct_signed_even"])
+
+    ws1.write_string(r_xl_xirr, 3, "Excel Live =XIRR() (%)", fmts["header_formula"])
+    if has_xirr:
+        f_pre_xirr = f"=XIRR(XIRR_Cash_Flows!D2:D{last_cf_excel_row}, XIRR_Cash_Flows!A2:A{last_cf_excel_row})"
+        f_post_xirr = f"=XIRR(XIRR_Cash_Flows!E2:E{last_cf_excel_row}, XIRR_Cash_Flows!A2:A{last_cf_excel_row})"
+        ws1.write_formula(r_xl_xirr, 4, f_pre_xirr, fmts["pct_signed_odd"], pre_xirr_dec)
+        ws1.write_formula(r_xl_xirr, 5, f_post_xirr, fmts["pct_signed_odd"], post_xirr_dec)
+    else:
+        ws1.write_string(r_xl_xirr, 4, "N/A (<15d)", fmts["center_odd"])
+        ws1.write_string(r_xl_xirr, 5, "N/A (<15d)", fmts["center_odd"])
+
+    ws1.write_string(r_var_chk, 3, "XIRR Variance Check (Excel − Python)", fmts["header_check"])
+    if has_xirr:
+        ws1.write_formula(r_var_chk, 4, f"=E{r_xl_xirr + 1}-E{r_py_xirr + 1}", fmts["check_even"], 0.0)
+        ws1.write_formula(r_var_chk, 5, f"=F{r_xl_xirr + 1}-F{r_py_xirr + 1}", fmts["check_even"], 0.0)
+    else:
+        ws1.write_blank(r_var_chk, 4, None, fmts["check_even"])
+        ws1.write_blank(r_var_chk, 5, None, fmts["check_even"])
+
+    # Per-Tranche Breakdown Table starting at Row 17
+    tr_title_row = 17
+    tr_hdr_row = 18
+    ws1.set_row(tr_title_row, 24)
+    ws1.merge_range(tr_title_row, 0, tr_title_row, 11, "Per-Tranche Breakdown & Section 48 Adjusted Cost of Acquisition", sec_fmt)
+    ws1.set_row(tr_hdr_row, 28)
+
+    tr_headers = [
+        "Tranche",
+        "Purchase Date",
+        "Units",
+        "Buy Price (₹)",
+        "Invested (₹)",
+        "Cap Repay / Unit (₹)",
+        "Adj CoA / Unit (₹)",
+        "Holding Days",
+        "Tax Bucket",
+        "Taxable CG (₹)",
+        "Current Value (₹)",
+        "Net Tranche Gain (₹)",
+    ]
+    for c_idx, hdr in enumerate(tr_headers):
+        ws1.write(tr_hdr_row, c_idx, hdr, fmts["header"])
+
+    for idx_t, (_, tr) in enumerate(tranche_df.iterrows(), start=1):
+        r = tr_hdr_row + idx_t
+        sfx = "_even" if idx_t % 2 == 1 else "_odd"
+        ws1.set_row(r, 20)
+        ws1.write_number(r, 0, int(tr["tranche_num"]), fmts[f"rank{sfx}"])
+        _write_optional_date(ws1, r, 1, tr["purchase_date"], fmts[f"date{sfx}"])
+        _write_optional_number(ws1, r, 2, tr["units"], fmts[f"num2{sfx}"])
+        _write_optional_number(ws1, r, 3, tr["purchase_price_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 4, tr["invested_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 5, tr["cap_repay_per_unit_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 6, tr["adjusted_coa_per_unit_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 7, tr["holding_days"], fmts[f"int{sfx}"])
+        ws1.write_string(r, 8, str(tr["gain_type"]), fmts[f"center{sfx}"])
+        _write_optional_number(ws1, r, 9, tr["taxable_gain_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 10, tr["current_value_inr"], fmts[f"inr{sfx}"])
+        _write_optional_number(ws1, r, 11, tr["tranche_net_gain_inr"], fmts[f"inr{sfx}"])
+
+    ws1_col_widths = [28, 24, 10, 32, 18, 18, 18, 14, 14, 18, 18, 20]
+    for c_idx, width in enumerate(ws1_col_widths):
+        ws1.set_column(c_idx, c_idx, width)
+
+    # =========================================================================
+    # SHEET 2 — XIRR_Cash_Flows (Exact Excel =XIRR() Range Backing)
+    # =========================================================================
+    ws2 = workbook.add_worksheet("XIRR_Cash_Flows")
+    ws2.freeze_panes(1, 0)
+    ws2.set_row(0, 28)
+
+    cf_headers = [
+        "Date",                      # A
+        "Event Type",                # B
+        "Description",               # C
+        "Pre-Tax Cash Flow (₹)",     # D
+        "Post-Tax Cash Flow (₹)",    # E
+        "Distribution Tax (₹)",      # F
+        "Eligible Units",            # G
+    ]
+    for c_idx, hdr in enumerate(cf_headers):
+        ws2.write(0, c_idx, hdr, fmts["header"])
+
+    cf_widths = [len(h) for h in cf_headers]
+    for r_idx, row in enumerate(xirr_df.itertuples(index=False), start=1):
+        sfx = "_even" if r_idx % 2 == 1 else "_odd"
+        ws2.set_row(r_idx, 20)
+        _write_optional_date(ws2, r_idx, 0, row.date, fmts[f"date{sfx}"])
+        ws2.write_string(r_idx, 1, str(row.event_type), fmts[f"center{sfx}"])
+        ws2.write_string(r_idx, 2, str(row.description), fmts[f"text{sfx}"])
+        _write_optional_number(ws2, r_idx, 3, row.pre_tax_cf_inr, fmts[f"inr{sfx}"])
+        _write_optional_number(ws2, r_idx, 4, row.post_tax_cf_inr, fmts[f"inr{sfx}"])
+        _write_optional_number(ws2, r_idx, 5, row.dist_tax_inr, fmts[f"inr{sfx}"])
+        _write_optional_number(ws2, r_idx, 6, row.eligible_units, fmts[f"num2{sfx}"])
+
+        cf_widths[1] = max(cf_widths[1], len(str(row.event_type)))
+        cf_widths[2] = max(cf_widths[2], len(str(row.description)))
+
+    ws2.autofilter(0, 0, len(xirr_df), len(cf_headers) - 1)
+    _autofit_columns(ws2, cf_headers, cf_widths, max_cap=56)
+
+    workbook.close()
+    output.seek(0)
+    return output.getvalue()
+

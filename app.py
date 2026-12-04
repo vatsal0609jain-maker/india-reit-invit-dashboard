@@ -8,13 +8,14 @@ on Streamlit Community Cloud with zero live network calls on page load.
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from dateutil.relativedelta import relativedelta
 
 from src.compute_metrics import (
     DB_PATH,
@@ -22,7 +23,13 @@ from src.compute_metrics import (
     compute_all_metrics,
     load_database_tables,
 )
-from src.export_excel import generate_audit_excel
+from src.export_excel import build_personal_return_excel, generate_audit_excel
+from src.personal_calculator import (
+    TaxConfig,
+    calculate_personal_return,
+    get_historical_close,
+    get_trust_date_bounds,
+)
 
 # ---------------------------------------------------------------------------
 # Page Configuration
@@ -306,6 +313,8 @@ CUSTOM_CSS = """
 /* Widget labels subtle executive styling */
 .stSelectbox label,
 .stTextInput label,
+.stNumberInput label,
+.stDateInput label,
 .stSegmentedControl label {
     font-size: 0.75rem !important;
     font-weight: 600 !important;
@@ -313,9 +322,9 @@ CUSTOM_CSS = """
     margin-bottom: 0.22rem !important;
 }
 
-/* Clean Zero-Scroll 5-Tab Bar (Light Bottom Track + 2.5px Navy Active Underline) */
+/* Clean Zero-Scroll 6-Tab Bar (Light Bottom Track + 2.5px Navy Active Underline) */
 .stTabs [data-baseweb="tab-list"] {
-    gap: 1.35rem !important;
+    gap: 1.10rem !important;
     background: transparent !important;
     border-bottom: 1.5px solid #CBD5E1 !important;
     padding-bottom: 0 !important;
@@ -326,8 +335,8 @@ CUSTOM_CSS = """
     background: transparent !important;
     border: none !important;
     border-radius: 0 !important;
-    padding: 0.55rem 0.15rem 0.65rem 0.15rem !important;
-    font-size: 0.88rem !important;
+    padding: 0.52rem 0.12rem 0.62rem 0.12rem !important;
+    font-size: 0.86rem !important;
     font-weight: 600 !important;
     color: #475569 !important;
     white-space: nowrap !important;
@@ -360,6 +369,17 @@ CUSTOM_CSS = """
 .stButton > button:hover {
     border-color: #0F172A !important;
     background-color: #F8FAFC !important;
+}
+.stButton > button[kind="primary"],
+.stButton > button[data-testid="stBaseButton-primary"] {
+    background-color: #0F172A !important;
+    color: #FFFFFF !important;
+    border: 1px solid #0F172A !important;
+}
+.stButton > button[kind="primary"]:hover,
+.stButton > button[data-testid="stBaseButton-primary"]:hover {
+    background-color: #1E293B !important;
+    border-color: #1E293B !important;
 }
 .stDownloadButton > button {
     background-color: #0F172A !important;
@@ -1063,6 +1083,800 @@ def _render_ic_comparison_html(
 
 
 # ---------------------------------------------------------------------------
+# Tab 5 — Personal Return & Multi-Tranche Post-Tax XIRR Calculator
+# ---------------------------------------------------------------------------
+def _fmt_inr_ind(
+    val: Any,
+    decimals: int = 0,
+    signed: bool = False,
+    zero_as_dash: bool = False,
+) -> str:
+    """Format INR currency using Indian lakh/crore comma grouping (e.g. ₹1,25,400)."""
+    if _is_nan(val):
+        return "—"
+    num = float(val)
+    if zero_as_dash and abs(num) < 1e-4:
+        return "—"
+    sign = ""
+    if num < 0:
+        sign = "-"
+    elif signed and num > 0:
+        sign = "+"
+    abs_val = abs(num)
+    fixed = f"{abs_val:.{decimals}f}"
+    int_part, dot, dec_part = fixed.partition(".")
+    if len(int_part) > 3:
+        last3 = int_part[-3:]
+        rest = int_part[:-3]
+        groups: List[str] = []
+        while len(rest) > 2:
+            groups.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.append(rest)
+        int_fmt = ",".join(reversed(groups)) + "," + last3
+    else:
+        int_fmt = int_part
+    return f"₹{sign}{int_fmt}{dot}{dec_part}"
+
+
+def _color_cf_cell(val: Any) -> str:
+    """Color negative cash outflows in rose and positive inflows in emerald."""
+    if not isinstance(val, str) or val == "—":
+        return "color: #94A3B8;"
+    if "-" in val:
+        return f"color: {ROSE}; font-weight: 600;"
+    if "+" in val:
+        return f"color: {EMERALD}; font-weight: 600;"
+    return "color: #0F172A;"
+
+
+def _render_tax_cg_summary_html(res: Dict[str, Any], tax_cfg: TaxConfig) -> str:
+    """Build custom HTML Tax-Head Cash Flow & Capital Gains summary table."""
+    rows_spec: List[Tuple[str, List[Tuple[str, str, bool]]]] = [
+        (
+            "Cash Distribution Breakdown",
+            [
+                ("Gross Interest Earned", _fmt_inr_ind(res["interest_earned_inr"], 0), False),
+                ("Gross Dividend Earned", _fmt_inr_ind(res["dividend_earned_inr"], 0), False),
+                ("Capital Repayment (Reduces CoA)", _fmt_inr_ind(res["cap_repay_earned_inr"], 0), False),
+                ("Other / Treasury Income", _fmt_inr_ind(res["other_earned_inr"], 0), False),
+                ("Distribution Tax Paid", _fmt_inr_ind(-res["distribution_tax_inr"], 0, zero_as_dash=True), False),
+                ("Net Post-Tax Cash Flow", _fmt_inr_ind(res["net_cash_flow_inr"], 0), True),
+            ],
+        ),
+        (
+            "Capital Gains & Sec 48 CoA Audit",
+            [
+                ("Original Cost Basis", _fmt_inr_ind(res["total_invested_inr"], 0), False),
+                ("Adjusted CoA (u/s 48)", _fmt_inr_ind(res["adjusted_cost_basis_inr"], 0), False),
+                ("STCG Taxable Gain (≤ 1Y · 20%)", _fmt_inr_ind(res["stcg_inr"], 0, signed=True, zero_as_dash=True), False),
+                ("LTCG Taxable Gain (> 1Y · 12.5%)", _fmt_inr_ind(res["ltcg_inr"], 0, signed=True, zero_as_dash=True), False),
+                (
+                    "Exit Capital Gains Tax" + ("" if tax_cfg.include_exit_cg_tax else " (Excluded)"),
+                    _fmt_inr_ind(-res["exit_cg_tax_inr"], 0, zero_as_dash=True),
+                    False,
+                ),
+            ],
+        ),
+    ]
+    body_parts: List[str] = []
+    for sec, items in rows_spec:
+        body_parts.append(f"<tr class='sec-row'><td colspan='2'>{html.escape(sec)}</td></tr>")
+        for lbl, val_s, highlight in items:
+            cls = " class='best-cell'" if highlight else ""
+            body_parts.append(
+                f"<tr class='data-row'><td>{html.escape(lbl)}</td><td{cls}>{html.escape(val_s)}</td></tr>"
+            )
+    return (
+        "<div class='ic-table-wrap'><table class='ic-table'>"
+        "<thead><tr><th>Component</th><th>Amount (₹)</th></tr></thead>"
+        f"<tbody>{''.join(body_parts)}</tbody></table></div>"
+    )
+
+
+def _render_return_calculator_tab(
+    metrics_df: pd.DataFrame,
+    prices_df: pd.DataFrame,
+    dists_df: pd.DataFrame,
+) -> None:
+    """Render Tab 5 — Multi-Tranche Personal Return & Post-Tax XIRR Calculator."""
+    all_names = metrics_df["short_name"].tolist()
+    name_to_id = dict(zip(metrics_df["short_name"], metrics_df["trust_id"]))
+    default_idx = all_names.index("Embassy REIT") if "Embassy REIT" in all_names else 0
+
+    if "rc_extra_tranches" not in st.session_state:
+        st.session_state["rc_extra_tranches"] = {}
+
+    # -----------------------------------------------------------------------
+    # Card 1 — Position & Purchase Tranches Builder
+    # -----------------------------------------------------------------------
+    with st.container(border=True):
+        st.markdown(
+            "<div class='card-title'>Position &amp; Purchase Tranches Builder</div>"
+            "<div class='card-sub'>Model single or multi-tranche averaging purchases using exact NSE/BSE historical closes and official tax-split distributions.</div>",
+            unsafe_allow_html=True,
+        )
+
+        top_c1, top_c2, top_c3, top_c4 = st.columns([1.6, 1.1, 1.0, 1.0], vertical_alignment="top")
+        with top_c1:
+            sel_trust_name = st.selectbox(
+                "Select Trust",
+                options=all_names,
+                index=default_idx,
+                key="rc_trust_select",
+            )
+
+        sel_tid = name_to_id[sel_trust_name]
+        min_dt, latest_dt, latest_close = get_trust_date_bounds(sel_tid, prices_df=prices_df)
+
+        # Smart defaults: initial buy ~18M prior (clamped to listing), top-up ~4M prior
+        def_init_dt = max(min_dt, latest_dt - relativedelta(months=18))
+        def_add_dt = max(min_dt, latest_dt - relativedelta(months=4))
+
+        # Sync initial & add-tranche defaults cleanly whenever the selected trust changes
+        if st.session_state.get("rc_active_trust_id") != sel_tid:
+            st.session_state["rc_active_trust_id"] = sel_tid
+            st.session_state["rc_init_date"] = def_init_dt
+            st.session_state["rc_prev_init_date"] = def_init_dt
+            _, init_close = get_historical_close(sel_tid, def_init_dt, prices_df=prices_df)
+            st.session_state["rc_init_price"] = float(init_close)
+            st.session_state["rc_init_units"] = int(st.session_state.get("rc_init_units", 100))
+
+            st.session_state["rc_add_date"] = def_add_dt
+            st.session_state["rc_prev_add_date"] = def_add_dt
+            _, add_close = get_historical_close(sel_tid, def_add_dt, prices_df=prices_df)
+            st.session_state["rc_add_price"] = float(add_close)
+            st.session_state["rc_add_units"] = 50
+
+        # Clamp dates safely inside [min_dt, latest_dt]
+        curr_init_dt = st.session_state.get("rc_init_date", def_init_dt)
+        if curr_init_dt < min_dt or curr_init_dt > latest_dt:
+            st.session_state["rc_init_date"] = def_init_dt
+        curr_add_dt = st.session_state.get("rc_add_date", def_add_dt)
+        if curr_add_dt < min_dt or curr_add_dt > latest_dt:
+            st.session_state["rc_add_date"] = def_add_dt
+
+        with top_c2:
+            init_date = st.date_input(
+                "Initial Purchase Date",
+                min_value=min_dt,
+                max_value=latest_dt,
+                key="rc_init_date",
+            )
+
+        # Auto-refresh Initial Purchase Price whenever Initial Date changes (while keeping manual edits intact)
+        init_matched_dt, init_hist_close = get_historical_close(
+            sel_tid, init_date, prices_df=prices_df
+        )
+        if st.session_state.get("rc_prev_init_date") != init_date:
+            st.session_state["rc_prev_init_date"] = init_date
+            st.session_state["rc_init_price"] = float(init_hist_close)
+
+        with top_c3:
+            init_price = st.number_input(
+                "Initial Purchase Price (₹)",
+                min_value=0.01,
+                step=1.0,
+                format="%.2f",
+                key="rc_init_price",
+            )
+            st.caption(f"NSE/BSE Close ({init_matched_dt.strftime('%d %b %Y')}): ₹{init_hist_close:,.2f}")
+
+        with top_c4:
+            init_units = st.number_input(
+                "Initial Units",
+                min_value=1,
+                step=10,
+                key="rc_init_units",
+            )
+
+        st.markdown("<hr style='margin:0.65rem 0 0.75rem 0; border-color:#E2E8F0;'/>", unsafe_allow_html=True)
+
+        # Additional Purchases (Averaging / Top-Up Tranches)
+        st.markdown(
+            "<div style='font-size:0.84rem; font-weight:700; color:#0F172A; margin-bottom:0.35rem;'>"
+            "Additional Purchases (Averaging / Top-Up Tranches)</div>",
+            unsafe_allow_html=True,
+        )
+        ac1, ac2, ac3, ac4 = st.columns([1.2, 1.0, 1.2, 1.0], vertical_alignment="top")
+        with ac1:
+            add_date = st.date_input(
+                "Add Purchase Date",
+                min_value=min_dt,
+                max_value=latest_dt,
+                key="rc_add_date",
+            )
+
+        add_matched_dt, add_hist_close = get_historical_close(
+            sel_tid, add_date, prices_df=prices_df
+        )
+        if st.session_state.get("rc_prev_add_date") != add_date:
+            st.session_state["rc_prev_add_date"] = add_date
+            st.session_state["rc_add_price"] = float(add_hist_close)
+
+        with ac2:
+            add_units = st.number_input(
+                "Add Units",
+                min_value=1,
+                step=10,
+                key="rc_add_units",
+            )
+        with ac3:
+            add_price = st.number_input(
+                "Add Price (₹)",
+                min_value=0.01,
+                step=1.0,
+                format="%.2f",
+                key="rc_add_price",
+            )
+            st.caption(f"Close ({add_matched_dt.strftime('%d %b %Y')}): ₹{add_hist_close:,.2f}")
+        with ac4:
+            st.markdown("<div style='height:1.68rem;'></div>", unsafe_allow_html=True)
+            add_tranche_clicked = st.button(
+                "+ Add Tranche",
+                type="primary",
+                width="stretch",
+                key="rc_add_tranche_btn",
+            )
+
+        extra_tranches_map: Dict[str, List[Dict[str, Any]]] = st.session_state["rc_extra_tranches"]
+        trust_extras: List[Dict[str, Any]] = extra_tranches_map.get(sel_tid, [])
+
+        if add_tranche_clicked:
+            trust_extras = [
+                *trust_extras,
+                {
+                    "purchase_date": add_date,
+                    "units": float(add_units),
+                    "purchase_price": float(add_price),
+                },
+            ]
+            extra_tranches_map[sel_tid] = trust_extras
+            st.rerun()
+
+        # Assemble complete tranche list (Initial + Additional)
+        all_tranches: List[Dict[str, Any]] = [
+            {
+                "purchase_date": init_date,
+                "units": float(init_units),
+                "purchase_price": float(init_price),
+            },
+            *trust_extras,
+        ]
+
+        if trust_extras:
+            st.markdown(
+                "<div style='font-size:0.78rem; font-weight:600; color:#475569; margin:0.45rem 0 0.25rem 0;'>"
+                f"Active Tranches ({len(all_tranches)} total — Initial + {len(trust_extras)} Additional)</div>",
+                unsafe_allow_html=True,
+            )
+            sorted_preview = sorted(all_tranches, key=lambda t: t["purchase_date"])
+            tr_prev_df = pd.DataFrame(
+                [
+                    {
+                        "Tranche": i + 1,
+                        "Purchase Date": t["purchase_date"].isoformat(),
+                        "Units": int(t["units"]) if float(t["units"]).is_integer() else round(float(t["units"]), 2),
+                        "Buy Price (₹)": _fmt_inr(t["purchase_price"], 2),
+                        "Invested (₹)": _fmt_inr_ind(t["units"] * t["purchase_price"], 0),
+                        "Tax Status": "LTCG (>1Y)" if (latest_dt - t["purchase_date"]).days > 365 else "STCG (≤1Y)",
+                    }
+                    for i, t in enumerate(sorted_preview)
+                ]
+            )
+            st.dataframe(
+                tr_prev_df,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Tranche": st.column_config.NumberColumn("Tranche", format="%d", width=70),
+                },
+            )
+            rm1, rm2, _ = st.columns([1.0, 1.2, 2.8])
+            with rm1:
+                if st.button("Remove Last Tranche", width="stretch", key="rc_remove_last_btn"):
+                    extra_tranches_map[sel_tid] = trust_extras[:-1]
+                    st.rerun()
+            with rm2:
+                if st.button("Clear Additional Tranches", width="stretch", key="rc_clear_all_btn"):
+                    extra_tranches_map[sel_tid] = []
+                    st.rerun()
+
+        # Compact Inline Tax Assumptions Bar
+        st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
+        slab_cur = st.session_state.get("rc_tax_slab", 30.0)
+        cess_cur = st.session_state.get("rc_include_cess", True)
+        exit_cur = st.session_state.get("rc_include_exit_cg", True)
+        exp_lbl = (
+            f"Tax Assumptions (FY 2026-27 Indian REIT/InvIT Rules) — "
+            f"Slab: {int(slab_cur)}%{' + 4% Cess' if cess_cur else ''} | "
+            f"Exit CG: {'Included' if exit_cur else 'Excluded'}"
+        )
+        with st.expander(exp_lbl, expanded=False):
+            tc1, tc2, tc3 = st.columns([1.0, 1.7, 1.3])
+            with tc1:
+                slab_rate_pct = st.selectbox(
+                    "Marginal Tax Slab (%)",
+                    options=[30.0, 20.0, 15.0, 10.0, 5.0, 0.0],
+                    index=0,
+                    format_func=lambda v: f"{int(v)}%",
+                    key="rc_tax_slab",
+                )
+            with tc2:
+                dividend_tax_mode = st.selectbox(
+                    "Dividend Tax Mode",
+                    options=[
+                        "Exempt (FY27 Rule)",
+                        "Auto (Taxable pre-Apr 2026 / Exempt FY27+)",
+                        "Taxable at Slab (115BAA SPV)",
+                    ],
+                    index=0,
+                    key="rc_div_tax_mode",
+                )
+            with tc3:
+                include_cess = st.checkbox(
+                    "Include 4% Health & Education Cess",
+                    value=True,
+                    key="rc_include_cess",
+                )
+                include_exit_cg_tax = st.checkbox(
+                    "Include Exit Capital Gains Tax (MTM)",
+                    value=True,
+                    key="rc_include_exit_cg",
+                )
+                apply_ltcg_exemption = st.checkbox(
+                    "Apply ₹1.25L Sec 112A LTCG Exemption",
+                    value=False,
+                    key="rc_apply_ltcg_ex",
+                )
+
+    tax_cfg = TaxConfig(
+        slab_rate_pct=float(slab_rate_pct),
+        include_cess=bool(include_cess),
+        dividend_tax_mode=str(dividend_tax_mode),
+        include_exit_cg_tax=bool(include_exit_cg_tax),
+        apply_ltcg_exemption=bool(apply_ltcg_exemption),
+    )
+
+    # Execute Personal Return & Multi-Tranche XIRR Engine
+    res = calculate_personal_return(
+        trust_id=sel_tid,
+        tranches=all_tranches,
+        tax_config=tax_cfg,
+        prices_df=prices_df,
+        dists_df=dists_df,
+    )
+
+    st.markdown("<div style='height:0.70rem;'></div>", unsafe_allow_html=True)
+
+    # -----------------------------------------------------------------------
+    # Top KPI Strip (5 Crisp #FFFFFF Cards)
+    # -----------------------------------------------------------------------
+    kp1, kp2, kp3, kp4, kp5 = st.columns(5)
+
+    pre_clr = EMERALD if res["pre_tax_total_return_inr"] >= 0 else ROSE
+    post_clr = EMERALD if res["post_tax_total_return_inr"] >= 0 else ROSE
+    xirr_post_val = (
+        f"{res['post_tax_xirr_pct']:.1f}%"
+        if res["post_tax_xirr_pct"] is not None
+        else "N/A"
+    )
+    xirr_pre_sub = (
+        f"Pre-Tax XIRR: {res['pre_tax_xirr_pct']:.1f}%"
+        if res["pre_tax_xirr_pct"] is not None
+        else "Holding < 15 days"
+    )
+    xirr_clr = (
+        EMERALD
+        if (res["post_tax_xirr_pct"] is not None and res["post_tax_xirr_pct"] >= 0)
+        else (ROSE if res["post_tax_xirr_pct"] is not None else NAVY)
+    )
+    units_disp = (
+        f"{int(res['total_units']):,}"
+        if float(res["total_units"]).is_integer()
+        else f"{res['total_units']:,.2f}"
+    )
+
+    with kp1:
+        st.markdown(
+            f"""<div class="kpi-card">
+                <div class="kpi-label">Total Invested &amp; Value</div>
+                <div class="kpi-value">{_fmt_inr_ind(res['current_value_inr'], 0)}</div>
+                <div class="kpi-sub">Invested {_fmt_inr_ind(res['total_invested_inr'], 0)} · {units_disp} u @ ₹{res['weighted_avg_buy_price']:,.2f}</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with kp2:
+        st.markdown(
+            f"""<div class="kpi-card">
+                <div class="kpi-label">Pre-Tax Total Return</div>
+                <div class="kpi-value" style="color:{pre_clr}; font-size:21px;">
+                    {_fmt_inr_ind(res['pre_tax_total_return_inr'], 0, signed=True)} ({res['pre_tax_total_return_pct']:+.1f}%)
+                </div>
+                <div class="kpi-sub">Price {_fmt_inr_ind(res['unrealized_price_gain_inr'], 0, signed=True)} + Cash {_fmt_inr_ind(res['gross_cash_flow_inr'], 0)}</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with kp3:
+        st.markdown(
+            f"""<div class="kpi-card">
+                <div class="kpi-label">Cash Flow Earned</div>
+                <div class="kpi-value">{_fmt_inr_ind(res['gross_cash_flow_inr'], 0)}</div>
+                <div class="kpi-sub">Post-Tax {_fmt_inr_ind(res['net_cash_flow_inr'], 0)} (Dist Tax {_fmt_inr_ind(res['distribution_tax_inr'], 0)})</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with kp4:
+        st.markdown(
+            f"""<div class="kpi-card">
+                <div class="kpi-label">Post-Tax Total Return</div>
+                <div class="kpi-value" style="color:{post_clr}; font-size:21px;">
+                    {_fmt_inr_ind(res['post_tax_total_return_inr'], 0, signed=True)} ({res['post_tax_total_return_pct']:+.1f}%)
+                </div>
+                <div class="kpi-sub">Net of Dist Tax + Exit CG {_fmt_inr_ind(res['exit_cg_tax_inr'], 0)}</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with kp5:
+        st.markdown(
+            f"""<div class="kpi-card">
+                <div class="kpi-label">Annualized IRR (XIRR)</div>
+                <div class="kpi-value" style="color:{xirr_clr};">{xirr_post_val}</div>
+                <div class="kpi-sub">{xirr_pre_sub}</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
+    # -----------------------------------------------------------------------
+    # Dedicated Inner Sub-Tabs (Zero Clutter)
+    # -----------------------------------------------------------------------
+    sub_attr, sub_cf, sub_xirr = st.tabs(
+        ["Return Attribution", "Cash Flow & Tax Ledger", "IRR & XIRR Working"]
+    )
+
+    # --- SUB-TAB 1: Return Attribution ---
+    with sub_attr:
+        a_col1, a_col2 = st.columns([1.35, 1.0])
+
+        with a_col1:
+            with st.container(border=True):
+                st.markdown(
+                    "<div class='card-title'>Post-Tax Value Bridge (Waterfall)</div>"
+                    "<div class='card-sub'>From invested capital to mark-to-market net post-tax value after distribution and CoA-adjusted exit taxes.</div>",
+                    unsafe_allow_html=True,
+                )
+                net_post_tax_val = res["total_invested_inr"] + res["post_tax_total_return_inr"]
+                wf_x = [
+                    "Total Invested",
+                    "Price Gain/Loss",
+                    "Gross Cash Flow",
+                    "Dist. Tax",
+                    "Exit CG Tax",
+                    "Net Post-Tax Value",
+                ]
+                wf_y = [
+                    res["total_invested_inr"],
+                    res["unrealized_price_gain_inr"],
+                    res["gross_cash_flow_inr"],
+                    -res["distribution_tax_inr"],
+                    -res["exit_cg_tax_inr"],
+                    net_post_tax_val,
+                ]
+                wf_measures = ["absolute", "relative", "relative", "relative", "relative", "total"]
+                wf_text = [
+                    _fmt_inr_ind(res["total_invested_inr"], 0),
+                    _fmt_inr_ind(res["unrealized_price_gain_inr"], 0, signed=True),
+                    _fmt_inr_ind(res["gross_cash_flow_inr"], 0, signed=True),
+                    _fmt_inr_ind(-res["distribution_tax_inr"], 0) if res["distribution_tax_inr"] > 0 else "₹0",
+                    _fmt_inr_ind(-res["exit_cg_tax_inr"], 0) if res["exit_cg_tax_inr"] > 0 else "₹0",
+                    _fmt_inr_ind(net_post_tax_val, 0),
+                ]
+                running_peak = max(
+                    res["total_invested_inr"],
+                    res["total_invested_inr"] + res["unrealized_price_gain_inr"],
+                    res["total_invested_inr"] + res["unrealized_price_gain_inr"] + res["gross_cash_flow_inr"],
+                    net_post_tax_val,
+                )
+
+                fig_wf = go.Figure(
+                    go.Waterfall(
+                        orientation="v",
+                        measure=wf_measures,
+                        x=wf_x,
+                        y=wf_y,
+                        text=wf_text,
+                        textposition="outside",
+                        textfont=dict(size=10.5, color=NAVY),
+                        connector=dict(line=dict(color="#CBD5E1", width=1.2, dash="dot")),
+                        increasing=dict(marker=dict(color=EMERALD)),
+                        decreasing=dict(marker=dict(color=ROSE)),
+                        totals=dict(marker=dict(color=NAVY)),
+                        hovertemplate="<b>%{x}</b><br>%{text}<extra></extra>",
+                    )
+                )
+                fig_wf.update_layout(
+                    height=370,
+                    margin=dict(l=52, r=18, t=28, b=42),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    yaxis=dict(
+                        title="Portfolio Value (₹)",
+                        range=[0, max(running_peak * 1.18, 100.0)],
+                        gridcolor="#E2E8F0",
+                    ),
+                    xaxis=dict(showgrid=False),
+                    showlegend=False,
+                )
+                st.plotly_chart(fig_wf, width="stretch", config={"displayModeBar": False})
+
+        with a_col2:
+            with st.container(border=True):
+                st.markdown(
+                    "<div class='card-title'>Tax-Head Cash Flow &amp; Capital Gains Summary</div>"
+                    "<div class='card-sub'>Section 10(23FC), 115UA, 48 CoA adjustment, and 111A/112A exit tax audit.</div>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown(_render_tax_cg_summary_html(res, tax_cfg), unsafe_allow_html=True)
+
+        st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
+        # Per-Tranche Breakdown Table
+        with st.container(border=True):
+            st.markdown(
+                "<div class='card-title'>Per-Tranche Breakdown &amp; Adjusted Cost Basis (Sec 48)</div>"
+                "<div class='card-sub'>Each tranche tracks untaxed capital repayment CoA reduction, holding period, and STCG/LTCG classification independently.</div>",
+                unsafe_allow_html=True,
+            )
+            tr_df = res["tranche_summary_df"].copy()
+            tr_disp = pd.DataFrame(
+                {
+                    "Tranche": tr_df["tranche_num"].astype(int),
+                    "Date": tr_df["purchase_date"].map(lambda d: d.isoformat()),
+                    "Units": tr_df["units"].map(lambda v: int(v) if float(v).is_integer() else round(float(v), 2)),
+                    "Buy Price": tr_df["purchase_price_inr"].map(lambda v: _fmt_inr(v, 2)),
+                    "Invested": tr_df["invested_inr"].map(lambda v: _fmt_inr_ind(v, 0)),
+                    "Cap Repay/U": tr_df["cap_repay_per_unit_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                    "Adj CoA/U": tr_df["adjusted_coa_per_unit_inr"].map(lambda v: _fmt_inr(v, 2)),
+                    "Current Val": tr_df["current_value_inr"].map(lambda v: _fmt_inr_ind(v, 0)),
+                    "Days": tr_df["holding_days"].astype(int),
+                    "Tax Bucket": tr_df["gain_type"].map(
+                        lambda g: "LTCG 12.5%" if g == "LTCG" else "STCG 20%"
+                    ),
+                    "Net Gain": tr_df["tranche_net_gain_inr"].map(lambda v: _fmt_inr_ind(v, 0, signed=True)),
+                }
+            )
+            tr_styled = tr_disp.style.map(_color_cf_cell, subset=["Net Gain"])
+            st.dataframe(
+                tr_styled,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Tranche": st.column_config.NumberColumn("Tranche", format="%d", width=66),
+                    "Date": st.column_config.TextColumn("Date", width=95),
+                    "Units": st.column_config.NumberColumn("Units", width=66),
+                    "Buy Price": st.column_config.TextColumn("Buy Price", width=84),
+                    "Invested": st.column_config.TextColumn("Invested", width=92),
+                    "Cap Repay/U": st.column_config.TextColumn("Cap Repay/U", width=92),
+                    "Adj CoA/U": st.column_config.TextColumn("Adj CoA/U", width=86),
+                    "Current Val": st.column_config.TextColumn("Current Val", width=94),
+                    "Days": st.column_config.NumberColumn("Days", format="%d", width=60),
+                    "Tax Bucket": st.column_config.TextColumn("Tax Bucket", width=92),
+                    "Net Gain": st.column_config.TextColumn("Net Gain", width=94),
+                },
+            )
+
+    # --- SUB-TAB 2: Cash Flow & Tax Ledger ---
+    with sub_cf:
+        ledger_df: pd.DataFrame = res["distribution_ledger_df"]
+        if ledger_df.empty:
+            st.info(
+                "No historical distribution ex-dates fall after your selected purchase date(s). "
+                "Choose an earlier purchase date to inspect historical cash payouts."
+            )
+        else:
+            with st.container(border=True):
+                st.markdown(
+                    "<div class='card-title'>Your Rupee Cash Flow by Ex-Date (Scaled by Eligible Units)</div>"
+                    "<div class='card-sub'>Exact cash inflows earned across eligible tranches held strictly before each NSE ex-date.</div>",
+                    unsafe_allow_html=True,
+                )
+                x_dts = [d.strftime("%b %Y") for d in ledger_df["ex_date"].tolist()]
+                fig_rcf = go.Figure()
+                fig_rcf.add_trace(go.Bar(x=x_dts, y=ledger_df["interest_inr"], name="Interest", marker_color=TAX_INTEREST))
+                fig_rcf.add_trace(go.Bar(x=x_dts, y=ledger_df["dividend_inr"], name="Dividend", marker_color=TAX_DIVIDEND))
+                fig_rcf.add_trace(go.Bar(x=x_dts, y=ledger_df["cap_repay_inr"], name="Capital Repayment", marker_color=TAX_CAP_REPAY))
+                fig_rcf.add_trace(go.Bar(x=x_dts, y=ledger_df["other_inr"], name="Other / Treasury", marker_color=TAX_OTHER))
+                fig_rcf.add_trace(
+                    go.Scatter(
+                        x=x_dts,
+                        y=ledger_df["gross_cash_flow_inr"],
+                        mode="text",
+                        text=[_fmt_inr_ind(v, 0) for v in ledger_df["gross_cash_flow_inr"]],
+                        textposition="top center",
+                        textfont=dict(size=10.5, color=NAVY),
+                        showlegend=False,
+                        hoverinfo="skip",
+                    )
+                )
+                max_cf_y = float(ledger_df["gross_cash_flow_inr"].max()) * 1.18
+                fig_rcf.update_layout(
+                    barmode="stack",
+                    height=330,
+                    margin=dict(l=52, r=16, t=38, b=38),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    xaxis=dict(title="Ex-Date", type="category"),
+                    yaxis=dict(
+                        title="Gross Cash Flow Earned (₹)",
+                        range=[0, max(max_cf_y, 10.0)],
+                        gridcolor="#E2E8F0",
+                    ),
+                    legend=dict(
+                        traceorder="normal",
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.03,
+                        xanchor="left",
+                        x=0,
+                    ),
+                )
+                st.plotly_chart(fig_rcf, width="stretch", config={"displayModeBar": False})
+
+            st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
+            with st.container(border=True):
+                st.markdown(
+                    "<div class='card-title'>Personal Distribution Cash Flow Register</div>"
+                    "<div class='card-sub'>Zero-value tax components are displayed as — so active tax heads stand out cleanly.</div>",
+                    unsafe_allow_html=True,
+                )
+                led_desc = ledger_df.sort_values("ex_date", ascending=False).copy()
+                led_disp = pd.DataFrame(
+                    {
+                        "Ex-Date": led_desc["ex_date"].map(lambda d: d.isoformat()),
+                        "Units": led_desc["eligible_units"].map(lambda v: int(v) if float(v).is_integer() else round(float(v), 2)),
+                        "DPU": led_desc["dpu_inr"].map(lambda v: _fmt_inr(v, 2)),
+                        "Interest": led_desc["interest_inr"].map(lambda v: _fmt_inr_ind(v, 2, zero_as_dash=True)),
+                        "Dividend": led_desc["dividend_inr"].map(lambda v: _fmt_inr_ind(v, 2, zero_as_dash=True)),
+                        "Cap Repay": led_desc["cap_repay_inr"].map(lambda v: _fmt_inr_ind(v, 2, zero_as_dash=True)),
+                        "Gross Cash": led_desc["gross_cash_flow_inr"].map(lambda v: _fmt_inr_ind(v, 2)),
+                        "Tax": led_desc["dist_tax_inr"].map(lambda v: _fmt_inr_ind(v, 2, zero_as_dash=True)),
+                        "Net Cash": led_desc["net_cash_flow_inr"].map(lambda v: _fmt_inr_ind(v, 2)),
+                    }
+                )
+                st.dataframe(
+                    led_disp,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Ex-Date": st.column_config.TextColumn("Ex-Date", width=98),
+                        "Units": st.column_config.NumberColumn("Units", width=68),
+                        "DPU": st.column_config.TextColumn("DPU", width=76),
+                        "Interest": st.column_config.TextColumn("Interest", width=88),
+                        "Dividend": st.column_config.TextColumn("Dividend", width=88),
+                        "Cap Repay": st.column_config.TextColumn("Cap Repay", width=88),
+                        "Gross Cash": st.column_config.TextColumn("Gross Cash", width=94),
+                        "Tax": st.column_config.TextColumn("Tax", width=84),
+                        "Net Cash": st.column_config.TextColumn("Net Cash", width=94),
+                    },
+                )
+
+    # --- SUB-TAB 3: IRR & XIRR Working ---
+    with sub_xirr:
+        pre_x = res["pre_tax_xirr_pct"]
+        post_x = res["post_tax_xirr_pct"]
+        tax_drag_pct = (pre_x - post_x) if (pre_x is not None and post_x is not None) else None
+        tax_drag_bps = int(round(tax_drag_pct * 100.0)) if tax_drag_pct is not None else None
+
+        xc1, xc2, xc3, xc4 = st.columns(4)
+        with xc1:
+            st.markdown(
+                f"""<div class="kpi-card">
+                    <div class="kpi-label">Pre-Tax XIRR</div>
+                    <div class="kpi-value">{f'{pre_x:.2f}%' if pre_x is not None else 'N/A'}</div>
+                    <div class="kpi-sub">Gross cash flows &amp; MTM value</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+        with xc2:
+            st.markdown(
+                f"""<div class="kpi-card">
+                    <div class="kpi-label">Post-Tax XIRR</div>
+                    <div class="kpi-value" style="color:{EMERALD if (post_x is not None and post_x >= 0) else NAVY};">
+                        {f'{post_x:.2f}%' if post_x is not None else 'N/A'}
+                    </div>
+                    <div class="kpi-sub">Net of Dist Tax &amp; Exit CG Tax</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+        with xc3:
+            drag_lbl = (
+                f"{tax_drag_bps:,} bps ({tax_drag_pct:.2f}%)"
+                if tax_drag_bps is not None
+                else "—"
+            )
+            st.markdown(
+                f"""<div class="kpi-card">
+                    <div class="kpi-label">Annualized Tax Drag</div>
+                    <div class="kpi-value" style="color:{ROSE if (tax_drag_bps and tax_drag_bps > 0) else NAVY}; font-size:20px;">
+                        {drag_lbl}
+                    </div>
+                    <div class="kpi-sub">Pre-Tax XIRR minus Post-Tax XIRR</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+        with xc4:
+            st.markdown(
+                f"""<div class="kpi-card">
+                    <div class="kpi-label">Effective Yield on Cost</div>
+                    <div class="kpi-value">{res['effective_yield_on_cost_pct']:.2f}%</div>
+                    <div class="kpi-sub">TTM/Ann DPU ÷ Avg Buy ₹{res['weighted_avg_buy_price']:,.2f}</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
+        with st.container(border=True):
+            xh1, xh2 = st.columns([2.2, 1.2], vertical_alignment="center")
+            with xh1:
+                st.markdown(
+                    "<div class='card-title'>Exact Dated XIRR Cash Flow Vector</div>"
+                    "<div class='card-sub'>Solves <code>SUM(CF_i / (1 + XIRR)^((d_i − d_0) / 365)) = 0</code> matching Microsoft Excel <code>=XIRR()</code> to 0.00% variance.</div>",
+                    unsafe_allow_html=True,
+                )
+            with xh2:
+                personal_xlsx_bytes = build_personal_return_excel(
+                    calc_result=res,
+                    trust_name=sel_trust_name,
+                    tax_config=tax_cfg,
+                )
+                safe_slug = sel_tid.upper()
+                st.download_button(
+                    label="Download Personal Return & XIRR Audit (.xlsx)",
+                    data=personal_xlsx_bytes,
+                    file_name=f"Personal_XIRR_Audit_{safe_slug}_{datetime.now().strftime('%Y%m%d')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    width="stretch",
+                    key="rc_download_personal_excel",
+                )
+
+            x_df: pd.DataFrame = res["xirr_schedule_df"].copy()
+            x_disp = pd.DataFrame(
+                {
+                    "Date": x_df["date"].map(lambda d: d.isoformat()),
+                    "Event": x_df["event_type"],
+                    "Description": x_df["description"],
+                    "Pre-Tax Cash Flow (₹)": x_df["pre_tax_cf_inr"].map(
+                        lambda v: _fmt_inr_ind(v, 2, signed=True)
+                    ),
+                    "Post-Tax Cash Flow (₹)": x_df["post_tax_cf_inr"].map(
+                        lambda v: _fmt_inr_ind(v, 2, signed=True)
+                    ),
+                }
+            )
+            x_styled = x_disp.style.map(
+                _color_cf_cell,
+                subset=["Pre-Tax Cash Flow (₹)", "Post-Tax Cash Flow (₹)"],
+            )
+            st.dataframe(
+                x_styled,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Date": st.column_config.TextColumn("Date", width=102),
+                    "Event": st.column_config.TextColumn("Event", width=138),
+                    "Description": st.column_config.TextColumn("Description", width=330),
+                    "Pre-Tax Cash Flow (₹)": st.column_config.TextColumn("Pre-Tax Cash Flow (₹)", width=155),
+                    "Post-Tax Cash Flow (₹)": st.column_config.TextColumn("Post-Tax Cash Flow (₹)", width=155),
+                },
+            )
+
+
+# ---------------------------------------------------------------------------
 # Main Application Layout
 # ---------------------------------------------------------------------------
 def main() -> None:
@@ -1214,15 +2028,16 @@ def main() -> None:
     )
 
     # -----------------------------------------------------------------------
-    # Zero-Scroll 5-Tab Navigation Bar
+    # Zero-Scroll 6-Tab Navigation Bar
     # -----------------------------------------------------------------------
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             "Yield & Returns",
             "Valuation & Risk",
-            "Payout & Tax Tracker",
-            "Compare Trusts",
-            "Data & Excel Audit",
+            "Payouts & Tax",
+            "Compare",
+            "Return Calculator",
+            "Data & Excel",
         ]
     )
 
@@ -2063,9 +2878,15 @@ def main() -> None:
                 )
 
     # =======================================================================
-    # TAB 5 — Data & Excel Audit
+    # TAB 5 — Return Calculator (Multi-Tranche Personal Return & XIRR)
     # =======================================================================
     with tab5:
+        _render_return_calculator_tab(metrics_df, prices_df, dists_df)
+
+    # =======================================================================
+    # TAB 6 — Data & Excel
+    # =======================================================================
+    with tab6:
         excel_bytes, sheet_counts = build_cached_excel_bytes()
         today_tag = datetime.now().strftime("%Y%m%d")
         filename = f"Indian_REIT_InvIT_Analytics_{today_tag}.xlsx"
