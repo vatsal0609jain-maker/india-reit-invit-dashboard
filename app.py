@@ -7,14 +7,14 @@ on Streamlit Community Cloud with zero live network calls on page load.
 
 from __future__ import annotations
 
+import html
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from dateutil.relativedelta import relativedelta
 
 from src.compute_metrics import (
     DB_PATH,
@@ -34,29 +34,34 @@ st.set_page_config(
 )
 
 # ---------------------------------------------------------------------------
-# Visual Design System — Custom Executive Wealth-Management CSS
+# Institutional Theme-Locked CSS (Zero Streamlit Red/Pink Bleeding)
 # ---------------------------------------------------------------------------
 CUSTOM_CSS = """
 <style>
-/* App Canvas */
+/* Hide default Streamlit colored top bar while keeping sidebar toggle functional */
+[data-testid="stDecoration"] {
+    display: none !important;
+}
+[data-testid="stHeader"] {
+    background: rgba(233, 239, 246, 0.90) !important;
+    backdrop-filter: blur(6px);
+    height: 2.6rem;
+}
+
+/* Reclaim full canvas width & lock soft cool-slate background */
 [data-testid="stAppViewContainer"] {
-    background-color: #E9EFF6;
+    background-color: #E9EFF6 !important;
     color: #0F172A;
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
 }
-[data-testid="stHeader"] {
-    background: rgba(233, 239, 246, 0.85);
-    backdrop-filter: blur(6px);
-}
 .block-container {
-    padding-top: 1.1rem;
-    padding-bottom: 2.2rem;
-    max-width: 1480px;
+    padding: 1.1rem 2.2rem 2.5rem 2.2rem !important;
+    max-width: 100% !important;
 }
 
 /* Dark-Navy Sidebar (#0F172A) */
 [data-testid="stSidebar"] {
-    background-color: #0F172A;
+    background-color: #0F172A !important;
     border-right: 1px solid #1E293B;
 }
 [data-testid="stSidebar"] * {
@@ -72,36 +77,39 @@ CUSTOM_CSS = """
     margin: 0.85rem 0;
 }
 .sidebar-brand {
-    padding: 0.25rem 0 0.6rem 0;
+    padding: 0.15rem 0 0.65rem 0;
 }
 .sidebar-brand-title {
-    font-size: 1.05rem;
+    font-size: 1.06rem;
     font-weight: 700;
     color: #F8FAFC !important;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     line-height: 1.25;
 }
 .sidebar-brand-sub {
-    font-size: 0.76rem;
+    font-size: 0.75rem;
     color: #94A3B8 !important;
-    margin-top: 0.25rem;
+    margin-top: 0.28rem;
 }
 .sidebar-pill {
-    display: inline-block;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     background: #1E293B;
     border: 1px solid #334155;
-    border-radius: 6px;
-    padding: 0.35rem 0.6rem;
+    border-radius: 7px;
+    padding: 0.40rem 0.68rem;
     font-size: 0.75rem;
     color: #CBD5E1 !important;
-    margin: 0.2rem 0;
+    margin: 0.28rem 0;
     width: 100%;
 }
 .sidebar-pill strong {
     color: #F8FAFC !important;
+    font-weight: 600;
 }
 .sidebar-section-label {
-    font-size: 0.70rem;
+    font-size: 0.69rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: #94A3B8 !important;
@@ -112,7 +120,7 @@ CUSTOM_CSS = """
     display: flex;
     justify-content: space-between;
     font-size: 0.78rem;
-    padding: 0.22rem 0;
+    padding: 0.25rem 0;
     border-bottom: 1px solid #1E293B;
     color: #CBD5E1 !important;
 }
@@ -121,9 +129,9 @@ CUSTOM_CSS = """
     font-weight: 600;
 }
 [data-testid="stSidebar"] [data-testid="stExpander"] {
-    background-color: #1E293B;
-    border: 1px solid #334155;
-    border-radius: 8px;
+    background-color: #1E293B !important;
+    border: 1px solid #334155 !important;
+    border-radius: 8px !important;
 }
 [data-testid="stSidebar"] code {
     background-color: #020617 !important;
@@ -135,10 +143,10 @@ CUSTOM_CSS = """
 .hero-banner {
     background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
     border-radius: 10px;
-    padding: 1.25rem 1.6rem;
+    padding: 1.2rem 1.55rem;
     margin-bottom: 0.9rem;
     border: 1px solid #1E293B;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.14);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -146,28 +154,28 @@ CUSTOM_CSS = """
     gap: 0.8rem;
 }
 .hero-title {
-    font-size: 1.48rem;
+    font-size: 1.46rem;
     font-weight: 700;
     color: #FFFFFF;
     letter-spacing: -0.02em;
     margin: 0;
 }
 .hero-subtitle {
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     color: #CBD5E1;
-    margin: 0.25rem 0 0 0;
+    margin: 0.22rem 0 0 0;
 }
 .hero-pills {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.48rem;
     flex-wrap: wrap;
 }
 .hero-pill {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(30, 41, 59, 0.85);
     border: 1px solid rgba(148, 163, 184, 0.30);
-    color: #F8FAFC;
+    color: #E2E8F0;
     border-radius: 999px;
-    padding: 0.30rem 0.75rem;
+    padding: 0.30rem 0.78rem;
     font-size: 0.75rem;
     font-weight: 500;
     white-space: nowrap;
@@ -177,87 +185,196 @@ CUSTOM_CSS = """
     font-weight: 600;
 }
 
-/* Elevated White Cards */
+/* Pure White Elevated Cards (Zero Double-Box Borders) */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+    padding: 1.1rem 1.25rem !important;
+}
+[data-testid="stVerticalBlockBorderWrapper"] > div {
+    padding: 0 !important;
+}
+
+/* KPI Cards */
 .kpi-card {
     background: #FFFFFF;
     border: 1px solid #CBD5E1;
     border-radius: 10px;
     padding: 0.95rem 1.15rem;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
     height: 100%;
 }
 .kpi-label {
-    font-size: 0.72rem;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: #64748B;
     font-weight: 600;
-    margin-bottom: 0.30rem;
+    margin-bottom: 0.32rem;
 }
 .kpi-value {
-    font-size: 1.48rem;
+    font-size: 24px;
     font-weight: 700;
     color: #0F172A;
     line-height: 1.15;
+    letter-spacing: -0.02em;
 }
 .kpi-sub {
     font-size: 0.76rem;
-    color: #475569;
+    color: #64748B;
     margin-top: 0.28rem;
 }
 
-.section-card {
-    background: #FFFFFF;
-    border: 1px solid #CBD5E1;
-    border-radius: 10px;
-    padding: 1.05rem 1.25rem;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-    margin-bottom: 0.9rem;
+/* Inline Mini KPI Pills inside Tab 3 Control Bar */
+.inline-kpi {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 0.45rem 0.75rem;
+    height: 100%;
 }
-.section-card-title {
-    font-size: 0.95rem;
+.inline-kpi-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748B;
+    font-weight: 600;
+}
+.inline-kpi-val {
+    font-size: 1.02rem;
     font-weight: 700;
     color: #0F172A;
-    margin-bottom: 0.15rem;
+    margin-top: 0.08rem;
 }
-.section-card-sub {
+
+/* Card Typography */
+.card-title {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 0 0 0.14rem 0;
+    letter-spacing: -0.01em;
+}
+.card-sub {
     font-size: 0.78rem;
     color: #64748B;
-    margin-bottom: 0.75rem;
+    margin: 0 0 0.72rem 0;
 }
 
-/* Styled Bordered Containers (Filter Bar & Chart Wrappers) */
-[data-testid="stVerticalBlockBorderWrapper"] {
-    background-color: #FFFFFF;
+/* Override ALL Streamlit Default Red/Pink Widget Accents -> Navy (#0F172A) */
+[data-testid="stSegmentedControl"] button,
+[data-baseweb="button-group"] button {
     border: 1px solid #CBD5E1 !important;
-    border-radius: 10px !important;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    background-color: #F8FAFC !important;
+    color: #334155 !important;
+    font-weight: 600 !important;
+    font-size: 0.82rem !important;
+    transition: all 0.15s ease;
+}
+[data-testid="stSegmentedControl"] button:hover,
+[data-baseweb="button-group"] button:hover {
+    border-color: #0F172A !important;
+    color: #0F172A !important;
+}
+[data-testid="stBaseButton-segmented_controlActive"],
+[data-testid="stSegmentedControl"] button[aria-pressed="true"],
+[data-baseweb="button-group"] button[aria-pressed="true"] {
+    background-color: #0F172A !important;
+    border-color: #0F172A !important;
+    color: #FFFFFF !important;
+}
+[data-testid="stBaseButton-segmented_controlActive"] *,
+[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
+[data-baseweb="button-group"] button[aria-pressed="true"] * {
+    color: #FFFFFF !important;
 }
 
-/* Tabs Styling */
+/* Selectbox & Text Input neutral slate borders + navy focus */
+[data-baseweb="select"] > div,
+[data-baseweb="input"] > div {
+    background-color: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 7px !important;
+}
+[data-baseweb="select"] > div:focus-within,
+[data-baseweb="input"] > div:focus-within {
+    border-color: #0F172A !important;
+    box-shadow: 0 0 0 1px #0F172A !important;
+}
+/* Widget labels subtle executive styling */
+.stSelectbox label,
+.stTextInput label,
+.stSegmentedControl label {
+    font-size: 0.75rem !important;
+    font-weight: 600 !important;
+    color: #475569 !important;
+    margin-bottom: 0.22rem !important;
+}
+
+/* Clean Zero-Scroll 5-Tab Bar (Light Bottom Track + 2.5px Navy Active Underline) */
 .stTabs [data-baseweb="tab-list"] {
-    gap: 0.35rem;
-    background: transparent;
-    border-bottom: 1px solid #CBD5E1;
-    padding-bottom: 0;
+    gap: 1.35rem !important;
+    background: transparent !important;
+    border-bottom: 1.5px solid #CBD5E1 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0.35rem;
+    margin-bottom: 0.85rem;
 }
 .stTabs [data-baseweb="tab"] {
-    background-color: #F1F5F9;
-    border: 1px solid #CBD5E1;
-    border-bottom: none;
-    border-radius: 8px 8px 0 0;
-    padding: 0.55rem 1.05rem;
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: #334155;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0.55rem 0.15rem 0.65rem 0.15rem !important;
+    font-size: 0.88rem !important;
+    font-weight: 600 !important;
+    color: #475569 !important;
+    white-space: nowrap !important;
+}
+.stTabs [data-baseweb="tab"]:hover {
+    color: #0F172A !important;
 }
 .stTabs [aria-selected="true"] {
+    background: transparent !important;
+    color: #0F172A !important;
+    font-weight: 700 !important;
+}
+.stTabs [data-baseweb="tab-highlight"] {
     background-color: #0F172A !important;
-    color: #FFFFFF !important;
-    border-color: #0F172A !important;
+    height: 2.5px !important;
+}
+.stTabs [data-baseweb="tab-border"] {
+    background-color: #CBD5E1 !important;
 }
 
-/* Modal Badges & Cards */
+/* Primary & Standard Buttons */
+.stButton > button {
+    background-color: #FFFFFF !important;
+    color: #0F172A !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 7px !important;
+    font-weight: 600 !important;
+    font-size: 0.82rem !important;
+}
+.stButton > button:hover {
+    border-color: #0F172A !important;
+    background-color: #F8FAFC !important;
+}
+.stDownloadButton > button {
+    background-color: #0F172A !important;
+    color: #FFFFFF !important;
+    border: 1px solid #0F172A !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    padding: 0.58rem 1.2rem !important;
+}
+.stDownloadButton > button:hover {
+    background-color: #1E293B !important;
+    border-color: #1E293B !important;
+}
+
+/* Modal Badges & Mini KPI Cards */
 .badge-reit {
     display: inline-block;
     background: #DBEAFE;
@@ -293,66 +410,132 @@ CUSTOM_CSS = """
 }
 .modal-kpi {
     background: #F8FAFC;
-    border: 1px solid #CBD5E1;
+    border: 1px solid #E2E8F0;
     border-radius: 8px;
-    padding: 0.7rem 0.85rem;
+    padding: 0.72rem 0.85rem;
 }
 .modal-kpi-label {
-    font-size: 0.68rem;
+    font-size: 10.5px;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: #64748B;
     font-weight: 600;
 }
 .modal-kpi-val {
-    font-size: 1.15rem;
+    font-size: 1.18rem;
     font-weight: 700;
     color: #0F172A;
     margin-top: 0.15rem;
 }
 .modal-kpi-sub {
     font-size: 0.72rem;
-    color: #475569;
-    margin-top: 0.1rem;
+    color: #64748B;
+    margin-top: 0.12rem;
 }
 
-/* Tax Reference Callout */
+/* Indian Tax Reference Card */
 .tax-ref-card {
-    background: #F8FAFC;
+    background: #FFFFFF;
     border: 1px solid #CBD5E1;
     border-left: 4px solid #0F172A;
-    border-radius: 8px;
-    padding: 0.9rem 1.15rem;
+    border-radius: 10px;
+    padding: 1.0rem 1.25rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
     font-size: 0.83rem;
     color: #1E293B;
+    line-height: 1.5;
 }
 .tax-ref-card ul {
-    margin: 0.4rem 0 0 0;
+    margin: 0.45rem 0 0 0;
     padding-left: 1.15rem;
 }
 .tax-ref-card li {
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.32rem;
 }
 
-/* Primary Download Button */
-.stDownloadButton > button {
-    background-color: #0F172A !important;
-    color: #FFFFFF !important;
-    border: 1px solid #0F172A !important;
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-    padding: 0.55rem 1.2rem !important;
+/* Institutional HTML Comparison Matrix & Verbatim Disclosure Table */
+.ic-table-wrap {
+    width: 100%;
+    overflow-x: auto;
 }
-.stDownloadButton > button:hover {
-    background-color: #1E293B !important;
-    border-color: #334155 !important;
+.ic-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+    color: #0F172A;
+}
+.ic-table thead th {
+    background-color: #0F172A;
+    color: #FFFFFF;
+    font-weight: 600;
+    text-align: right;
+    padding: 0.68rem 0.85rem;
+    border-bottom: 1px solid #1E293B;
+    white-space: nowrap;
+}
+.ic-table thead th:first-child {
+    text-align: left;
+    width: 28%;
+}
+.ic-table tbody tr.sec-row td {
+    background-color: #F1F5F9;
+    color: #334155;
+    font-size: 0.70rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 0.48rem 0.85rem;
+    border-top: 1px solid #CBD5E1;
+    border-bottom: 1px solid #CBD5E1;
+}
+.ic-table tbody tr.data-row td {
+    padding: 0.56rem 0.85rem;
+    border-bottom: 1px solid #E2E8F0;
+    text-align: right;
+    vertical-align: middle;
+    word-wrap: break-word;
+    white-space: normal;
+}
+.ic-table tbody tr.data-row td:first-child {
+    text-align: left;
+    font-weight: 500;
+    color: #334155;
+}
+.ic-table tbody tr.data-row:hover td {
+    background-color: #F8FAFC;
+}
+.ic-table tbody tr.data-row td.best-cell {
+    background-color: #ECFDF5 !important;
+    color: #065F46 !important;
+    font-weight: 600 !important;
+}
+.disc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.80rem;
+    color: #1E293B;
+}
+.disc-table th {
+    background: #F1F5F9;
+    color: #334155;
+    font-weight: 600;
+    text-align: left;
+    padding: 0.5rem 0.7rem;
+    border-bottom: 1px solid #CBD5E1;
+    white-space: nowrap;
+}
+.disc-table td {
+    padding: 0.5rem 0.7rem;
+    border-bottom: 1px solid #E2E8F0;
+    vertical-align: top;
+    line-height: 1.4;
 }
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
-# Institutional Color Constants
+# Institutional Color Constants & Human Source Map
 # ---------------------------------------------------------------------------
 NAVY = "#0F172A"
 SLATE = "#64748B"
@@ -366,6 +549,12 @@ TAX_DIVIDEND = "#0D9488"
 TAX_CAP_REPAY = "#D97706"
 TAX_OTHER = "#94A3B8"
 COMPARE_PALETTE = [NAVY, "#2563EB", INVIT_TEAL, AMBER]
+
+SOURCE_LABEL_MAP = {
+    "nse_corp_actions": "NSE Official",
+    "trust_profiles": "SEBI Filing",
+    "yfinance": "Yahoo Finance",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -404,10 +593,13 @@ def _is_nan(val: Any) -> bool:
     return val is None or (isinstance(val, (float, np.floating)) and np.isnan(val))
 
 
-def _fmt_inr(val: Any, decimals: int = 2) -> str:
+def _fmt_inr(val: Any, decimals: int = 2, zero_as_dash: bool = False) -> str:
     if _is_nan(val):
         return "—"
-    return f"₹{float(val):,.{decimals}f}"
+    fval = float(val)
+    if zero_as_dash and abs(fval) < 1e-4:
+        return "—"
+    return f"₹{fval:,.{decimals}f}"
 
 
 def _fmt_pct(val: Any, signed: bool = False, decimals: int = 1, suffix: str = "") -> str:
@@ -423,10 +615,13 @@ def _fmt_num(val: Any, decimals: int = 2) -> str:
     return f"{float(val):.{decimals}f}"
 
 
+def _human_source(raw: Any) -> str:
+    return SOURCE_LABEL_MAP.get(str(raw), str(raw))
+
+
 def _color_signed_cell(val: Any) -> str:
-    """Apply subtle emerald/rose text styling to signed percentage strings."""
     if not isinstance(val, str) or val == "—":
-        return "color: #64748B;"
+        return "color: #94A3B8;"
     clean = val.replace("%", "").replace("*", "").replace(",", "").strip()
     try:
         num = float(clean)
@@ -440,9 +635,8 @@ def _color_signed_cell(val: Any) -> str:
 
 
 def _color_nav_discount_cell(val: Any) -> str:
-    """Highlight NAV discounts in emerald (value) and deep premiums in rose."""
     if not isinstance(val, str) or val == "—":
-        return "color: #64748B;"
+        return "color: #94A3B8;"
     clean = val.replace("%", "").strip()
     try:
         num = float(clean)
@@ -465,9 +659,9 @@ def _apply_filters_and_rank(
     """Filter universe and dynamically re-assign strictly numeric integer Ranks."""
     df = metrics_df.copy()
 
-    if asset_class == "REITs Only":
+    if asset_class == "REITs":
         df = df[df["category"] == "REIT"]
-    elif asset_class == "InvITs Only":
+    elif asset_class == "InvITs":
         df = df[df["category"] == "InvIT"]
 
     if sub_sector != "All Sub-Sectors":
@@ -501,9 +695,45 @@ def _apply_filters_and_rank(
         na_position="last",
     ).reset_index(drop=True)
 
-    # Strictly numeric integer rank (1, 2, 3... — zero '#' symbols)
     df["display_rank"] = np.arange(1, len(df) + 1, dtype=int)
     return df
+
+
+def _smart_scatter_text_positions(
+    df: pd.DataFrame, x_col: str, y_col: str, x_thresh: float, y_thresh: float
+) -> List[str]:
+    """Alternate label anchors for nearby scatter points so labels never collide."""
+    positions: List[str] = []
+    placed: List[Tuple[float, float]] = []
+    cycle = ["top center", "bottom center", "middle right", "middle left"]
+
+    for _, r in df.iterrows():
+        x_val = float(r[x_col])
+        y_val = float(r[y_col])
+        name = str(r["short_name"])
+
+        # Explicit disambiguation for tightly clustered points near the 0% NAV line
+        if name == "Cube Highways":
+            pos = "bottom right" if x_col == "nav_premium_discount_pct" else "top right"
+        elif name == "Indus Infra":
+            pos = "top right" if x_col == "nav_premium_discount_pct" else "top center"
+        elif name == "PGInvIT":
+            pos = "top right" if x_col == "nav_premium_discount_pct" else "top center"
+        elif name == "Embassy REIT":
+            pos = "bottom center"
+        elif name == "Brookfield REIT":
+            pos = "top center"
+        else:
+            collisions = sum(
+                1
+                for px, py in placed
+                if abs(x_val - px) < x_thresh and abs(y_val - py) < y_thresh
+            )
+            pos = cycle[collisions % len(cycle)]
+
+        positions.append(pos)
+        placed.append((x_val, y_val))
+    return positions
 
 
 # ---------------------------------------------------------------------------
@@ -515,7 +745,7 @@ def render_trust_profile_modal(
     tri_panel_df: pd.DataFrame,
     dists_df: pd.DataFrame,
 ) -> None:
-    """Render institutional Trust Profile modal with TRI attribution & NSE payouts."""
+    """Render institutional Trust Profile modal with transparent TRI chart & NSE payouts."""
     tid = str(trust_row["trust_id"])
     cat = str(trust_row["category"])
     cat_badge = "badge-reit" if cat == "REIT" else "badge-invit"
@@ -525,21 +755,21 @@ def render_trust_profile_modal(
         f"""
         <div style="margin-bottom:0.65rem;">
             <div style="font-size:1.25rem; font-weight:700; color:#0F172A; margin-bottom:0.35rem;">
-                {trust_row['name']}
+                {html.escape(str(trust_row['name']))}
             </div>
             <div style="margin-bottom:0.55rem;">
                 <span class="{cat_badge}">{cat}</span>
-                <span class="badge-neutral">{trust_row['sub_sector']}</span>
-                <span class="badge-neutral">Rating: {trust_row['credit_rating']}</span>
-                <span class="badge-neutral">Ticker: {trust_row['active_ticker']}</span>
-                <span class="badge-neutral">Listed: {trust_row['listing_date']}</span>
+                <span class="badge-neutral">{html.escape(str(trust_row['sub_sector']))}</span>
+                <span class="badge-neutral">Rating: {html.escape(str(trust_row['credit_rating']))}</span>
+                <span class="badge-neutral">Ticker: {html.escape(str(trust_row['active_ticker']))}</span>
+                <span class="badge-neutral">Listed: {html.escape(str(trust_row['listing_date']))}</span>
             </div>
             <div style="font-size:0.78rem; color:#475569; margin-bottom:0.45rem;">
-                <strong>Sponsor:</strong> {trust_row['sponsor']}
+                <strong>Sponsor:</strong> {html.escape(str(trust_row['sponsor']))}
             </div>
-            <div style="font-size:0.84rem; color:#1E293B; line-height:1.45; background:#F8FAFC;
+            <div style="font-size:0.83rem; color:#1E293B; line-height:1.48; background:#F8FAFC;
                         border:1px solid #E2E8F0; border-radius:8px; padding:0.65rem 0.85rem;">
-                {trust_row['portfolio_summary']}
+                {html.escape(str(trust_row['portfolio_summary']))}
             </div>
         </div>
         """,
@@ -555,22 +785,22 @@ def render_trust_profile_modal(
         else _fmt_pct(trust_row["ttm_yield_pct"], decimals=2)
     )
     yld_sub = (
-        f"Realized 2Q DPU: {_fmt_inr(trust_row['ttm_dpu_inr'])} ({_fmt_pct(trust_row['ttm_yield_pct'], decimals=2)})"
+        f"Realized 2Q: {_fmt_inr(trust_row['ttm_dpu_inr'])} ({_fmt_pct(trust_row['ttm_yield_pct'], decimals=2)})"
         if bool(trust_row["is_partial_ttm"])
         else f"TTM DPU: {_fmt_inr(trust_row['ttm_dpu_inr'])} ({int(trust_row['ttm_dist_count'])} payouts)"
     )
 
     if cat == "REIT":
         op_val = f"{float(trust_row['operational_metric_value']):.1f}%"
-        op_sub = f"Occupancy · WALE: {_fmt_num(trust_row['wale_years'], 1)} yrs"
+        op_sub = f"Occupancy · WALE {_fmt_num(trust_row['wale_years'], 1)}y"
     else:
         op_val = f"{float(trust_row['operational_metric_value']):.1f} yrs"
-        op_sub = "Avg. Residual Concession / TSA"
+        op_sub = "Avg. Residual Life"
 
     with c1:
         st.markdown(
             f"""<div class="modal-kpi">
-                <div class="modal-kpi-label">Price vs. Published NAV</div>
+                <div class="modal-kpi-label">Price vs. NAV</div>
                 <div class="modal-kpi-val">{_fmt_inr(trust_row['latest_price_inr'])}</div>
                 <div class="modal-kpi-sub">NAV {_fmt_inr(trust_row['published_nav_inr'])} ({pd_str})</div>
             </div>""",
@@ -588,25 +818,25 @@ def render_trust_profile_modal(
     with c3:
         st.markdown(
             f"""<div class="modal-kpi">
-                <div class="modal-kpi-label">Balance Sheet Leverage</div>
+                <div class="modal-kpi-label">Net Debt / GAV</div>
                 <div class="modal-kpi-val">{_fmt_pct(trust_row['net_debt_to_gav_pct'], decimals=1)}</div>
-                <div class="modal-kpi-sub">Net Debt / GAV · {trust_row['credit_rating']}</div>
+                <div class="modal-kpi-sub">{html.escape(str(trust_row['credit_rating']))}</div>
             </div>""",
             unsafe_allow_html=True,
         )
     with c4:
         st.markdown(
             f"""<div class="modal-kpi">
-                <div class="modal-kpi-label">Operational Visibility</div>
+                <div class="modal-kpi-label">Operational KPI</div>
                 <div class="modal-kpi-val">{op_val}</div>
                 <div class="modal-kpi-sub">{op_sub}</div>
             </div>""",
             unsafe_allow_html=True,
         )
 
-    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)
 
-    # 3. Plotly Performance Attribution Chart (TRI vs Raw Price, Base = 100)
+    # 3. Transparent Plotly Dual-Line Performance Attribution Chart
     t_tri = tri_panel_df[tri_panel_df["trust_id"] == tid].copy()
     if not t_tri.empty:
         t_tri["dt"] = pd.to_datetime(t_tri["date"])
@@ -623,13 +853,17 @@ def render_trust_profile_modal(
         window["tri_idx"] = (window["tri"] / base_tri) * 100.0
         dist_alpha_pts = float(window["tri_idx"].iloc[-1] - window["price_idx"].iloc[-1])
 
+        y_min = min(float(window["price_idx"].min()), float(window["tri_idx"].min()))
+        y_max = max(float(window["price_idx"].max()), float(window["tri_idx"].max()))
+        y_pad = max((y_max - y_min) * 0.14, 2.0)
+
         fig = go.Figure()
         fig.add_trace(
             go.Scatter(
                 x=window["dt"],
                 y=window["price_idx"],
                 mode="lines",
-                name="Raw Price Index (Base=100)",
+                name="Raw Price Index",
                 line=dict(color=SLATE, width=2, dash="dot"),
                 hovertemplate="Date: %{x|%d %b %Y}<br>Price Index: %{y:.2f}<extra></extra>",
             )
@@ -639,33 +873,50 @@ def render_trust_profile_modal(
                 x=window["dt"],
                 y=window["tri_idx"],
                 mode="lines",
-                name="Total Return Index (Reinvested Distributions)",
+                name="Total Return Index (Reinvested)",
                 line=dict(color=NAVY, width=2.6),
                 fill="tonexty",
                 fillcolor="rgba(13, 148, 136, 0.14)",
                 hovertemplate="Date: %{x|%d %b %Y}<br>TRI Index: %{y:.2f}<extra></extra>",
             )
         )
-        horizon_lbl = "Trailing 1Y" if window["dt"].iloc[0] <= cutoff_1y + pd.Timedelta(days=15) else "Since Listing"
+        horizon_lbl = (
+            "Trailing 1Y"
+            if window["dt"].iloc[0] <= cutoff_1y + pd.Timedelta(days=15)
+            else "Since Listing"
+        )
         fig.update_layout(
             title=dict(
-                text=f"{horizon_lbl} Performance Attribution — Distribution Alpha: +{dist_alpha_pts:.1f} Index Pts",
+                text=f"{horizon_lbl} Attribution — Distribution Alpha: +{dist_alpha_pts:.1f} pts",
                 font=dict(size=13, color=NAVY),
                 x=0,
             ),
-            height=290,
-            margin=dict(l=10, r=10, t=42, b=10),
-            paper_bgcolor="#FFFFFF",
-            plot_bgcolor="#FFFFFF",
-            legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1, font=dict(size=11)),
+            height=295,
+            margin=dict(l=48, r=20, t=46, b=36),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            legend=dict(
+                traceorder="normal",
+                orientation="h",
+                yanchor="bottom",
+                y=1.01,
+                xanchor="right",
+                x=1,
+                font=dict(size=11),
+            ),
             xaxis=dict(showgrid=False, linecolor="#CBD5E1"),
-            yaxis=dict(title="Indexed (Base = 100)", gridcolor="#E2E8F0", zeroline=False),
+            yaxis=dict(
+                title="Indexed (Base = 100)",
+                range=[y_min - y_pad, y_max + y_pad],
+                gridcolor="#E2E8F0",
+                zeroline=False,
+            ),
             hovermode="x unified",
         )
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
-    # 4. Recent Official NSE Distributions Table (Last 6)
-    st.markdown("**Recent Cash Distributions (Last 6 Payouts)**")
+    # 4. Clean 6-Quarter Official NSE Distribution Table (2 decimals, '—' for zero)
+    st.markdown("**Recent Distributions (Last 6 Quarters)**")
     t_dists = (
         dists_df[dists_df["trust_id"] == tid]
         .sort_values("ex_date", ascending=False)
@@ -678,17 +929,137 @@ def render_trust_profile_modal(
         disp = pd.DataFrame(
             {
                 "Ex-Date": t_dists["ex_date"],
-                "Total DPU (₹)": t_dists["amount_inr"].map(lambda v: _fmt_inr(v, 3)),
-                "Interest": t_dists["interest_inr"].map(lambda v: _fmt_inr(v, 3)),
-                "Dividend": t_dists["dividend_inr"].map(lambda v: _fmt_inr(v, 3)),
-                "Cap Repay": t_dists["capital_repayment_inr"].map(lambda v: _fmt_inr(v, 3)),
-                "Other": t_dists["other_inr"].map(lambda v: _fmt_inr(v, 3)),
-                "Source": t_dists["source"],
+                "Total DPU": t_dists["amount_inr"].map(lambda v: _fmt_inr(v, 2)),
+                "Interest": t_dists["interest_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                "Dividend": t_dists["dividend_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                "Cap Repay": t_dists["capital_repayment_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                "Other": t_dists["other_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                "Source": t_dists["source"].map(_human_source),
             }
         )
         st.dataframe(disp, width="stretch", hide_index=True)
 
     st.caption(f"Data Note: {trust_row['data_source_note']}")
+
+
+# ---------------------------------------------------------------------------
+# Custom Institutional HTML Comparison Matrix Builder (Tab 4)
+# ---------------------------------------------------------------------------
+def _render_ic_comparison_html(
+    selected_names: List[str],
+    selected_rows_map: Dict[str, pd.Series],
+) -> str:
+    """Build clean zero-truncation institutional HTML comparison matrix with best-peer highlight."""
+    # Tuple: (metric_label, formatter, raw_extractor_for_best, best_direction: 'high'|'low'|None)
+    sections: List[Tuple[str, List[Tuple[str, Callable[[pd.Series], str], Optional[Callable[[pd.Series], float]], Optional[str]]]]] = [
+        (
+            "Pricing & Yield",
+            [
+                ("Universe Rank", lambda r: f"{int(r['rank'])}", lambda r: float(r["rank"]), "low"),
+                ("Category & Sub-Sector", lambda r: f"{r['category']} · {r['sub_sector']}", None, None),
+                ("Latest Price (₹)", lambda r: _fmt_inr(r["latest_price_inr"]), None, None),
+                ("TTM DPU (₹)", lambda r: _fmt_inr(r["ttm_dpu_inr"]), None, None),
+                (
+                    "TTM / Annualized Yield",
+                    lambda r: f"{float(r['annualized_yield_pct']):.2f}%*"
+                    if bool(r["is_partial_ttm"])
+                    else _fmt_pct(r["ttm_yield_pct"], decimals=2),
+                    lambda r: float(r["annualized_yield_pct"]),
+                    "high",
+                ),
+            ],
+        ),
+        (
+            "Return Attribution",
+            [
+                ("1Y Price Return", lambda r: _fmt_pct(r["price_return_1y_pct"], signed=True, decimals=1), lambda r: float(r["price_return_1y_pct"]), "high"),
+                ("1Y Cash Distribution Return", lambda r: _fmt_pct(r["cash_dist_return_1y_pct"], signed=True, decimals=1), lambda r: float(r["cash_dist_return_1y_pct"]), "high"),
+                ("1Y Total Return (TRI)", lambda r: _fmt_pct(r["tr_1y_cagr_pct"], signed=True, decimals=1), lambda r: float(r["tr_1y_cagr_pct"]), "high"),
+                ("3Y Price CAGR", lambda r: _fmt_pct(r["price_cagr_3y_pct"], signed=True, decimals=1), lambda r: float(r["price_cagr_3y_pct"]), "high"),
+                ("3Y Total Return CAGR (TRI)", lambda r: _fmt_pct(r["tr_3y_cagr_pct"], signed=True, decimals=1), lambda r: float(r["tr_3y_cagr_pct"]), "high"),
+            ],
+        ),
+        (
+            "Valuation & Leverage",
+            [
+                ("Published NAV (₹)", lambda r: _fmt_inr(r["published_nav_inr"]), None, None),
+                ("Prem / Disc to NAV", lambda r: _fmt_pct(r["nav_premium_discount_pct"], signed=True, decimals=1), lambda r: float(r["nav_premium_discount_pct"]), "low"),
+                ("Net Debt / GAV", lambda r: _fmt_pct(r["net_debt_to_gav_pct"], decimals=1), lambda r: float(r["net_debt_to_gav_pct"]), "low"),
+                ("Credit Rating", lambda r: str(r["credit_rating"]), None, None),
+            ],
+        ),
+        (
+            "Operational KPIs",
+            [
+                (
+                    "Occupancy / Residual Life",
+                    lambda r: f"{float(r['operational_metric_value']):.1f}% Occupancy"
+                    if r["category"] == "REIT"
+                    else f"{float(r['operational_metric_value']):.1f} Yrs Life",
+                    None,
+                    None,
+                ),
+                ("WALE (Years, REITs)", lambda r: _fmt_num(r["wale_years"], 1), lambda r: float(r["wale_years"]), "high"),
+            ],
+        ),
+        (
+            "Risk & Sharpe",
+            [
+                ("Annualized Volatility (1Y)", lambda r: _fmt_pct(r["annualized_volatility_pct"], decimals=1), lambda r: float(r["annualized_volatility_pct"]), "low"),
+                ("Sharpe Ratio (1Y)", lambda r: _fmt_num(r["sharpe_ratio"], 2), lambda r: float(r["sharpe_ratio"]), "high"),
+                ("Max Drawdown (1Y)", lambda r: _fmt_pct(r["max_drawdown_1y_pct"], signed=True, decimals=1), lambda r: float(r["max_drawdown_1y_pct"]), "high"),
+                ("Composite Score (0–100)", lambda r: _fmt_num(r["composite_score"], 1), lambda r: float(r["composite_score"]), "high"),
+            ],
+        ),
+        (
+            "TTM Tax Split",
+            [
+                ("Interest Share", lambda r: _fmt_pct(r["ttm_interest_pct"], decimals=1), None, None),
+                ("Dividend Share", lambda r: _fmt_pct(r["ttm_dividend_pct"], decimals=1), None, None),
+                ("Capital Repayment Share", lambda r: _fmt_pct(r["ttm_capital_repayment_pct"], decimals=1), None, None),
+                ("Other / Treasury Share", lambda r: _fmt_pct(r["ttm_other_pct"], decimals=1), None, None),
+            ],
+        ),
+    ]
+
+    col_count = 1 + len(selected_names)
+    header_cells = "".join(f"<th>{html.escape(name)}</th>" for name in selected_names)
+    body_parts: List[str] = []
+
+    for sec_title, rows in sections:
+        body_parts.append(
+            f"<tr class='sec-row'><td colspan='{col_count}'>{html.escape(sec_title)}</td></tr>"
+        )
+        for metric_lbl, fmt_fn, raw_fn, direction in rows:
+            best_names: set[str] = set()
+            if raw_fn is not None and direction in ("high", "low"):
+                valid_pairs: List[Tuple[str, float]] = []
+                for name in selected_names:
+                    v = raw_fn(selected_rows_map[name])
+                    if not _is_nan(v):
+                        valid_pairs.append((name, float(v)))
+                if len(valid_pairs) >= 2:
+                    target = (
+                        max(v for _, v in valid_pairs)
+                        if direction == "high"
+                        else min(v for _, v in valid_pairs)
+                    )
+                    best_names = {n for n, v in valid_pairs if abs(v - target) <= 1e-6}
+
+            cells = [f"<td>{html.escape(metric_lbl)}</td>"]
+            for name in selected_names:
+                val_str = html.escape(fmt_fn(selected_rows_map[name]))
+                cls = " class='best-cell'" if name in best_names else ""
+                cells.append(f"<td{cls}>{val_str}</td>")
+            body_parts.append(f"<tr class='data-row'>{''.join(cells)}</tr>")
+
+    return (
+        "<div class='ic-table-wrap'>"
+        "<table class='ic-table'>"
+        f"<thead><tr><th>Metric</th>{header_cells}</tr></thead>"
+        f"<tbody>{''.join(body_parts)}</tbody>"
+        "</table></div>"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -727,9 +1098,9 @@ def main() -> None:
         )
         st.markdown(
             f"""
-            <div class="sidebar-pill"><strong>Data As-Of:</strong> {latest_trade_date}</div>
-            <div class="sidebar-pill"><strong>Risk-Free Rate (G-Sec):</strong> {RISK_FREE_RATE * 100:.2f}%</div>
-            <div class="sidebar-pill"><strong>NSE Verified Payouts:</strong> {nse_dist_total} / {len(dists_df)}</div>
+            <div class="sidebar-pill"><span>Data As-Of</span><strong>{latest_trade_date}</strong></div>
+            <div class="sidebar-pill"><span>Risk-Free Rate</span><strong>{RISK_FREE_RATE * 100:.2f}%</strong></div>
+            <div class="sidebar-pill"><span>NSE Verified Payouts</span><strong>{nse_dist_total} / {len(dists_df)}</strong></div>
             """,
             unsafe_allow_html=True,
         )
@@ -743,9 +1114,9 @@ def main() -> None:
             <div class="weight-row"><span>Low Net Debt / GAV</span><span>20%</span></div>
             <div class="weight-row"><span>1Y Sharpe Ratio</span><span>15%</span></div>
             <div class="weight-row"><span>Operational Visibility</span><span>10%</span></div>
-            <div style="font-size:0.71rem; color:#94A3B8; margin-top:0.45rem; line-height:1.35;">
-                Weights dynamically re-normalize when a metric is unavailable (e.g. newly listed IPOs).
-                Operational Visibility is percentile-ranked within each category (Occupancy for REITs; Residual Life for InvITs).
+            <div style="font-size:0.71rem; color:#94A3B8; margin-top:0.45rem; line-height:1.38;">
+                Weights dynamically re-normalize when a metric is unavailable (e.g., recent IPOs).
+                Operational Visibility is ranked within each category (Occupancy for REITs; Residual Life for InvITs).
             </div>
             """,
             unsafe_allow_html=True,
@@ -754,9 +1125,9 @@ def main() -> None:
         st.markdown("<hr/>", unsafe_allow_html=True)
         with st.expander("Local DB Refresh (CLI)", expanded=False):
             st.markdown(
-                "<div style='font-size:0.76rem; color:#CBD5E1; margin-bottom:0.4rem;'>"
+                "<div style='font-size:0.75rem; color:#CBD5E1; margin-bottom:0.4rem;'>"
                 "Cloud deployment serves the prebuilt SQLite database with zero live NSE/YF calls. "
-                "To refresh prices and official NSE corporate actions locally, run:</div>",
+                "To refresh locally, run:</div>",
                 unsafe_allow_html=True,
             )
             st.code("python -m src.fetch_data", language="bash")
@@ -788,18 +1159,18 @@ def main() -> None:
     )
 
     # -----------------------------------------------------------------------
-    # Connected Top Filter Bar (Single White Horizontal Card — No Multiselect Pills)
+    # Proportional Connected Top Filter Bar (Single #FFFFFF Card)
     # -----------------------------------------------------------------------
     with st.container(border=True):
-        fc1, fc2, fc3, fc4 = st.columns([2.2, 1.5, 1.5, 1.5], vertical_alignment="bottom")
+        fc1, fc2, fc3, fc4 = st.columns([1.6, 1.3, 1.3, 1.4], vertical_alignment="bottom")
         with fc1:
             asset_choice = st.segmented_control(
                 "Asset Class",
-                options=["All Trusts", "REITs Only", "InvITs Only"],
-                default="All Trusts",
+                options=["All", "REITs", "InvITs"],
+                default="All",
                 key="global_asset_class",
             )
-            asset_class = asset_choice or "All Trusts"
+            asset_class = asset_choice or "All"
         with fc2:
             sub_sector = st.selectbox(
                 "Sub-Sector",
@@ -830,7 +1201,7 @@ def main() -> None:
         with fc4:
             search_text = st.text_input(
                 "Quick Search",
-                placeholder="Name or ticker (e.g. Embassy, NHIT)...",
+                placeholder="Search trust or ticker...",
                 key="global_search",
             )
 
@@ -843,20 +1214,20 @@ def main() -> None:
     )
 
     # -----------------------------------------------------------------------
-    # Five-Tab Institutional Workspace
+    # Zero-Scroll 5-Tab Navigation Bar
     # -----------------------------------------------------------------------
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
-            "Yield & Return Screener",
-            "Valuation, Leverage & Risk",
-            "Distribution Payout Tracker",
-            "Side-by-Side Comparison",
-            "Data & Auditable Excel Export",
+            "Yield & Returns",
+            "Valuation & Risk",
+            "Payout & Tax Tracker",
+            "Compare Trusts",
+            "Data & Excel Audit",
         ]
     )
 
     # =======================================================================
-    # TAB 1 — Yield & Return Screener
+    # TAB 1 — Yield & Returns
     # =======================================================================
     with tab1:
         if filtered_df.empty:
@@ -883,7 +1254,7 @@ def main() -> None:
                     f"""<div class="kpi-card">
                         <div class="kpi-label">Median TTM / Ann. Yield</div>
                         <div class="kpi-value">{_fmt_pct(med_yield, decimals=2)}</div>
-                        <div class="kpi-sub">Pre-tax distribution run-rate</div>
+                        <div class="kpi-sub">Pre-tax cash distribution run-rate</div>
                     </div>""",
                     unsafe_allow_html=True,
                 )
@@ -893,7 +1264,7 @@ def main() -> None:
                     f"""<div class="kpi-card">
                         <div class="kpi-label">Median 1Y Total Return</div>
                         <div class="kpi-value" style="color:{tr_color};">{_fmt_pct(med_tr1y, signed=True, decimals=1)}</div>
-                        <div class="kpi-sub">Price + reinvested cash distributions</div>
+                        <div class="kpi-sub">Price + reinvested distributions</div>
                     </div>""",
                     unsafe_allow_html=True,
                 )
@@ -910,35 +1281,34 @@ def main() -> None:
 
             st.markdown("<div style='height:0.75rem;'></div>", unsafe_allow_html=True)
 
-            # Build slim zero-horizontal-scroll table
+            # Slim Zero-Scroll Screener Table
             t1_disp = pd.DataFrame(
                 {
                     "Rank": filtered_df["display_rank"].astype(int),
                     "Trust": filtered_df["short_name"],
-                    "Category": filtered_df["category"],
+                    "Cat": filtered_df["category"],
                     "Price (₹)": filtered_df["latest_price_inr"].map(lambda v: _fmt_inr(v, 2)),
-                    "TTM Yield": [
+                    "Yield": [
                         f"{float(r['annualized_yield_pct']):.2f}%*"
                         if bool(r["is_partial_ttm"])
                         else _fmt_pct(r["ttm_yield_pct"], decimals=2)
                         for _, r in filtered_df.iterrows()
                     ],
-                    "1M Price": filtered_df["price_ret_1m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
-                    "3M Price": filtered_df["price_ret_3m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
-                    "6M Price": filtered_df["price_ret_6m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
+                    "1M": filtered_df["price_ret_1m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
+                    "3M": filtered_df["price_ret_3m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
+                    "6M": filtered_df["price_ret_6m_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
                     "1Y Price": filtered_df["price_return_1y_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
-                    "1Y Total Ret": filtered_df["tr_1y_cagr_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
-                    "3Y TR CAGR": filtered_df["tr_3y_cagr_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
+                    "1Y Total": filtered_df["tr_1y_cagr_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
+                    "3Y CAGR": filtered_df["tr_3y_cagr_pct"].map(lambda v: _fmt_pct(v, signed=True, decimals=1)),
                 }
             )
-
-            ret_cols = ["1M Price", "3M Price", "6M Price", "1Y Price", "1Y Total Ret", "3Y TR CAGR"]
+            ret_cols = ["1M", "3M", "6M", "1Y Price", "1Y Total", "3Y CAGR"]
             t1_styled = t1_disp.style.map(_color_signed_cell, subset=ret_cols)
 
             with st.container(border=True):
                 st.markdown(
-                    "<div class='section-card-title'>Institutional Yield &amp; Total Return Screener</div>"
-                    "<div class='section-card-sub'>Click any row to open the interactive Trust Profile modal with TRI attribution and official NSE payouts.</div>",
+                    "<div class='card-title'>Institutional Yield &amp; Total Return Screener</div>"
+                    "<div class='card-sub'>Click any row to open the Trust Profile modal with TRI attribution and recent NSE payouts.</div>",
                     unsafe_allow_html=True,
                 )
                 sel_event = st.dataframe(
@@ -949,18 +1319,31 @@ def main() -> None:
                     on_select="rerun",
                     key="tab1_screener_df",
                     column_config={
-                        "Rank": st.column_config.NumberColumn("Rank", format="%d", width="small"),
+                        "Rank": st.column_config.NumberColumn("Rank", format="%d", width=54),
+                        "Trust": st.column_config.TextColumn("Trust", width=155),
+                        "Cat": st.column_config.TextColumn("Cat", width=62),
+                        "Price (₹)": st.column_config.TextColumn("Price (₹)", width=88),
+                        "Yield": st.column_config.TextColumn("Yield", width=80),
+                        "1M": st.column_config.TextColumn("1M", width=68),
+                        "3M": st.column_config.TextColumn("3M", width=68),
+                        "6M": st.column_config.TextColumn("6M", width=68),
+                        "1Y Price": st.column_config.TextColumn("1Y Price", width=78),
+                        "1Y Total": st.column_config.TextColumn("1Y Total", width=78),
+                        "3Y CAGR": st.column_config.TextColumn("3Y CAGR", width=78),
                     },
                 )
+                caption_parts = ["Click any row above to launch the interactive Trust Profile modal."]
                 if filtered_df["is_partial_ttm"].any():
                     partial_list = ", ".join(
-                        f"{r['short_name']} (realized {float(r['ttm_yield_pct']):.2f}% over {int(r['ttm_dist_count'])}Q → {float(r['annualized_yield_pct']):.2f}% annualized)"
+                        f"{r['short_name']} ({int(r['ttm_dist_count'])}Q realized {float(r['ttm_yield_pct']):.2f}% → {float(r['annualized_yield_pct']):.2f}% annualized)"
                         for _, r in filtered_df[filtered_df["is_partial_ttm"]].iterrows()
                     )
-                    st.caption(f"* Annualized partial-year distribution yield for listings < 350 days: {partial_list}.")
+                    caption_parts.append(f"* Partial-year annualized yield (< 350 listing days): {partial_list}.")
+                st.caption(" ".join(caption_parts))
 
-            # Accessible fallback Trust Profile trigger directly beneath table
-            fb1, fb2 = st.columns([2.2, 1.0], vertical_alignment="bottom")
+            # Compact accessible fallback trigger directly below table
+            st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
+            fb1, fb2, _ = st.columns([1.8, 0.9, 2.5], vertical_alignment="bottom")
             with fb1:
                 fallback_trust_name = st.selectbox(
                     "Inspect Trust Profile",
@@ -969,12 +1352,12 @@ def main() -> None:
                 )
             with fb2:
                 open_fallback_btn = st.button(
-                    "Open Trust Profile",
+                    "Open Profile",
                     width="stretch",
                     key="tab1_open_profile_btn",
                 )
 
-            # Modal state guard: prevent re-opening on unrelated widget interactions
+            # Strict modal state guard
             selected_rows = (
                 sel_event.selection.rows
                 if sel_event is not None and hasattr(sel_event, "selection")
@@ -1002,193 +1385,300 @@ def main() -> None:
                     render_trust_profile_modal(t_match.iloc[0], tri_panel_df, dists_df)
 
     # =======================================================================
-    # TAB 2 — Valuation, Leverage & Risk Metrics
+    # TAB 2 — Valuation & Risk
     # =======================================================================
     with tab2:
         if filtered_df.empty:
             st.warning("No trusts match the active filter criteria.")
         else:
-            t2_disp = pd.DataFrame(
+            # Context-aware column selection: omit Cat when single-category, omit WALE for InvITs-only
+            show_cat = asset_class == "All"
+            show_wale = asset_class != "InvITs"
+
+            t2_data: Dict[str, Any] = {
+                "Rank": filtered_df["display_rank"].astype(int),
+                "Trust": filtered_df["short_name"],
+            }
+            t2_col_cfg: Dict[str, Any] = {
+                "Rank": st.column_config.NumberColumn("Rank", format="%d", width=52),
+                "Trust": st.column_config.TextColumn("Trust", width=150),
+            }
+            if show_cat:
+                t2_data["Cat"] = filtered_df["category"]
+                t2_col_cfg["Cat"] = st.column_config.TextColumn("Cat", width=58)
+
+            t2_data["NAV (₹)"] = filtered_df["published_nav_inr"].map(lambda v: _fmt_inr(v, 2))
+            t2_data["Prem/Disc"] = filtered_df["nav_premium_discount_pct"].map(
+                lambda v: _fmt_pct(v, signed=True, decimals=1)
+            )
+            t2_data["Debt/GAV"] = filtered_df["net_debt_to_gav_pct"].map(
+                lambda v: _fmt_pct(v, decimals=1)
+            )
+            t2_data["Occ / Life"] = [
+                f"{float(r['operational_metric_value']):.1f}%"
+                if r["category"] == "REIT"
+                else f"{float(r['operational_metric_value']):.1f}y"
+                for _, r in filtered_df.iterrows()
+            ]
+            t2_col_cfg.update(
                 {
-                    "Rank": filtered_df["display_rank"].astype(int),
-                    "Trust": filtered_df["short_name"],
-                    "Category": filtered_df["category"],
-                    "NAV (₹)": filtered_df["published_nav_inr"].map(lambda v: _fmt_inr(v, 2)),
-                    "Prem/Disc": filtered_df["nav_premium_discount_pct"].map(
-                        lambda v: _fmt_pct(v, signed=True, decimals=1)
-                    ),
-                    "Net Debt/GAV": filtered_df["net_debt_to_gav_pct"].map(
-                        lambda v: _fmt_pct(v, decimals=1)
-                    ),
-                    "Occ / Life": [
-                        f"{float(r['operational_metric_value']):.1f}%"
-                        if r["category"] == "REIT"
-                        else f"{float(r['operational_metric_value']):.1f}y"
-                        for _, r in filtered_df.iterrows()
-                    ],
-                    "WALE (Yrs)": filtered_df["wale_years"].map(lambda v: _fmt_num(v, 1)),
-                    "Vol (1Y)": filtered_df["annualized_volatility_pct"].map(
-                        lambda v: _fmt_pct(v, decimals=1)
-                    ),
-                    "Sharpe (1Y)": filtered_df["sharpe_ratio"].map(lambda v: _fmt_num(v, 2)),
-                    "Max DD (1Y)": filtered_df["max_drawdown_1y_pct"].map(
-                        lambda v: _fmt_pct(v, signed=True, decimals=1)
-                    ),
-                    "Score": filtered_df["composite_score"].map(lambda v: _fmt_num(v, 1)),
+                    "NAV (₹)": st.column_config.TextColumn("NAV (₹)", width=84),
+                    "Prem/Disc": st.column_config.TextColumn("Prem/Disc", width=80),
+                    "Debt/GAV": st.column_config.TextColumn("Debt/GAV", width=76),
+                    "Occ / Life": st.column_config.TextColumn("Occ / Life", width=78),
                 }
             )
+            if show_wale:
+                t2_data["WALE"] = filtered_df["wale_years"].map(
+                    lambda v: "—" if _is_nan(v) else f"{float(v):.1f}y"
+                )
+                t2_col_cfg["WALE"] = st.column_config.TextColumn("WALE", width=62)
+
+            t2_data["Vol"] = filtered_df["annualized_volatility_pct"].map(
+                lambda v: _fmt_pct(v, decimals=1)
+            )
+            t2_data["Sharpe"] = filtered_df["sharpe_ratio"].map(lambda v: _fmt_num(v, 2))
+            t2_data["Max DD"] = filtered_df["max_drawdown_1y_pct"].map(
+                lambda v: _fmt_pct(v, signed=True, decimals=1)
+            )
+            t2_data["Score"] = filtered_df["composite_score"].map(lambda v: _fmt_num(v, 1))
+            t2_col_cfg.update(
+                {
+                    "Vol": st.column_config.TextColumn("Vol", width=64),
+                    "Sharpe": st.column_config.TextColumn("Sharpe", width=66),
+                    "Max DD": st.column_config.TextColumn("Max DD", width=74),
+                    "Score": st.column_config.TextColumn("Score", width=62),
+                }
+            )
+
+            t2_disp = pd.DataFrame(t2_data)
             t2_styled = (
                 t2_disp.style
                 .map(_color_nav_discount_cell, subset=["Prem/Disc"])
-                .map(_color_signed_cell, subset=["Max DD (1Y)"])
+                .map(_color_signed_cell, subset=["Max DD"])
             )
 
             with st.container(border=True):
                 st.markdown(
-                    "<div class='section-card-title'>Valuation, Balance Sheet Leverage &amp; Risk Matrix</div>"
-                    "<div class='section-card-sub'>SEBI H1 FY27 Net Asset Value comparisons, Net Debt / GAV ratios, operational visibility, and trailing 1Y TRI risk metrics.</div>",
+                    "<div class='card-title'>Valuation, Leverage &amp; Risk Matrix</div>"
+                    "<div class='card-sub'>SEBI H1 FY27 NAV premium/discount, Net Debt/GAV, operational visibility, and trailing 1Y TRI risk metrics.</div>",
                     unsafe_allow_html=True,
                 )
                 st.dataframe(
                     t2_styled,
                     width="stretch",
                     hide_index=True,
-                    column_config={
-                        "Rank": st.column_config.NumberColumn("Rank", format="%d", width="small"),
-                    },
+                    column_config=t2_col_cfg,
                 )
 
             st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
             q_col1, q_col2 = st.columns(2)
 
-            # Chart 1: Valuation vs Yield Quadrant
+            # Chart 1: Valuation vs. Yield Quadrant
             with q_col1:
                 with st.container(border=True):
                     st.markdown(
-                        "<div class='section-card-title'>Valuation vs. Yield Quadrant</div>"
-                        "<div class='section-card-sub'>NAV Premium/Discount (%) vs. TTM/Annualized Distribution Yield (%)</div>",
+                        "<div class='card-title'>Valuation vs. Yield Quadrant</div>"
+                        "<div class='card-sub'>NAV Premium/Discount (%) vs. TTM / Annualized Yield (%)</div>",
                         unsafe_allow_html=True,
                     )
+                    val_pts = filtered_df.dropna(
+                        subset=["nav_premium_discount_pct", "annualized_yield_pct"]
+                    )
                     fig_val = go.Figure()
-                    for cat_name, clr in (("REIT", REIT_BLUE), ("InvIT", INVIT_TEAL)):
-                        sub = filtered_df[filtered_df["category"] == cat_name].dropna(
-                            subset=["nav_premium_discount_pct", "annualized_yield_pct"]
+                    if not val_pts.empty:
+                        x_lo = min(float(val_pts["nav_premium_discount_pct"].min()) - 6.0, -8.0)
+                        x_hi = max(float(val_pts["nav_premium_discount_pct"].max()) + 6.0, 8.0)
+                        y_lo = max(0.0, float(val_pts["annualized_yield_pct"].min()) - 1.2)
+                        y_hi = float(val_pts["annualized_yield_pct"].max()) + 1.5
+
+                        # Subtle light-emerald discount territory (x < 0)
+                        fig_val.add_vrect(
+                            x0=x_lo,
+                            x1=0.0,
+                            fillcolor="rgba(16, 185, 129, 0.05)",
+                            layer="below",
+                            line_width=0,
                         )
-                        if not sub.empty:
-                            fig_val.add_trace(
-                                go.Scatter(
-                                    x=sub["nav_premium_discount_pct"],
-                                    y=sub["annualized_yield_pct"],
-                                    mode="markers+text",
-                                    name=cat_name,
-                                    text=sub["short_name"],
-                                    textposition="top center",
-                                    textfont=dict(size=10, color="#1E293B"),
-                                    marker=dict(size=11, color=clr, line=dict(width=1.2, color="#FFFFFF")),
-                                    hovertemplate=(
-                                        "<b>%{text}</b><br>"
-                                        "Prem/Disc to NAV: %{x:+.1f}%<br>"
-                                        "Yield: %{y:.2f}%<extra></extra>"
-                                    ),
+                        fig_val.add_vline(
+                            x=0.0,
+                            line_width=1.4,
+                            line_dash="dash",
+                            line_color="#64748B",
+                        )
+
+                        for cat_name, clr in (("REIT", REIT_BLUE), ("InvIT", INVIT_TEAL)):
+                            sub = val_pts[val_pts["category"] == cat_name]
+                            if not sub.empty:
+                                tpos = _smart_scatter_text_positions(
+                                    sub, "nav_premium_discount_pct", "annualized_yield_pct", 5.5, 1.3
                                 )
-                            )
-                    fig_val.add_vline(
-                        x=0.0,
-                        line_width=1.5,
-                        line_dash="dash",
-                        line_color="#64748B",
-                    )
-                    fig_val.add_annotation(
-                        x=-12,
-                        y=1.02,
-                        yref="paper",
-                        text="← Discount to NAV",
-                        showarrow=False,
-                        font=dict(size=11, color=EMERALD),
-                    )
-                    fig_val.add_annotation(
-                        x=12,
-                        y=1.02,
-                        yref="paper",
-                        text="Premium to NAV →",
-                        showarrow=False,
-                        font=dict(size=11, color=ROSE),
-                    )
-                    fig_val.update_layout(
-                        height=385,
-                        margin=dict(l=12, r=18, t=34, b=16),
-                        paper_bgcolor="#FFFFFF",
-                        plot_bgcolor="#FFFFFF",
-                        xaxis=dict(title="Prem / Disc to Published NAV (%)", gridcolor="#E2E8F0", zeroline=False),
-                        yaxis=dict(title="TTM / Annualized Yield (%)", gridcolor="#E2E8F0", zeroline=False),
-                        legend=dict(orientation="h", yanchor="bottom", y=-0.22, xanchor="center", x=0.5),
-                    )
+                                fig_val.add_trace(
+                                    go.Scatter(
+                                        x=sub["nav_premium_discount_pct"],
+                                        y=sub["annualized_yield_pct"],
+                                        mode="markers+text",
+                                        name=cat_name,
+                                        text=sub["short_name"],
+                                        textposition=tpos,
+                                        cliponaxis=False,
+                                        textfont=dict(size=10.5, color="#1E293B"),
+                                        marker=dict(
+                                            size=11,
+                                            color=clr,
+                                            line=dict(width=1.3, color="#FFFFFF"),
+                                        ),
+                                        hovertemplate=(
+                                            "<b>%{text}</b><br>"
+                                            "Prem/Disc to NAV: %{x:+.1f}%<br>"
+                                            "Yield: %{y:.2f}%<extra></extra>"
+                                        ),
+                                    )
+                                )
+
+                        fig_val.add_annotation(
+                            x=0.22,
+                            xref="paper",
+                            y=1.07,
+                            yref="paper",
+                            text="← Discount to NAV",
+                            showarrow=False,
+                            font=dict(size=11, color=EMERALD),
+                        )
+                        fig_val.add_annotation(
+                            x=0.78,
+                            xref="paper",
+                            y=1.07,
+                            yref="paper",
+                            text="Premium to NAV →",
+                            showarrow=False,
+                            font=dict(size=11, color=ROSE),
+                        )
+                        fig_val.update_layout(
+                            height=400,
+                            margin=dict(l=55, r=30, t=45, b=50),
+                            paper_bgcolor="rgba(0,0,0,0)",
+                            plot_bgcolor="rgba(0,0,0,0)",
+                            xaxis=dict(
+                                title="Prem / Disc to Published NAV (%)",
+                                range=[x_lo, x_hi],
+                                gridcolor="#E2E8F0",
+                                zeroline=False,
+                            ),
+                            yaxis=dict(
+                                title="TTM / Annualized Yield (%)",
+                                range=[y_lo, y_hi],
+                                gridcolor="#E2E8F0",
+                                zeroline=False,
+                            ),
+                            legend=dict(
+                                traceorder="normal",
+                                orientation="h",
+                                yanchor="top",
+                                y=-0.16,
+                                xanchor="center",
+                                x=0.5,
+                            ),
+                        )
                     st.plotly_chart(fig_val, width="stretch", config={"displayModeBar": False})
 
             # Chart 2: 1Y Risk-Return Frontier
             with q_col2:
                 with st.container(border=True):
                     st.markdown(
-                        "<div class='section-card-title'>1Y Risk–Return Frontier</div>"
-                        "<div class='section-card-sub'>Trailing 1Y Annualized Volatility (%) vs. Reinvested 1Y Total Return (%)</div>",
+                        "<div class='card-title'>1Y Risk–Return Frontier</div>"
+                        "<div class='card-sub'>Annualized Volatility (%) vs. Reinvested 1Y Total Return (%)</div>",
                         unsafe_allow_html=True,
                     )
+                    rr_pts = filtered_df.dropna(
+                        subset=["annualized_volatility_pct", "tr_1y_cagr_pct"]
+                    )
                     fig_rr = go.Figure()
-                    for cat_name, clr in (("REIT", REIT_BLUE), ("InvIT", INVIT_TEAL)):
-                        sub = filtered_df[filtered_df["category"] == cat_name].dropna(
-                            subset=["annualized_volatility_pct", "tr_1y_cagr_pct"]
-                        )
-                        if not sub.empty:
-                            fig_rr.add_trace(
-                                go.Scatter(
-                                    x=sub["annualized_volatility_pct"],
-                                    y=sub["tr_1y_cagr_pct"],
-                                    mode="markers+text",
-                                    name=cat_name,
-                                    text=sub["short_name"],
-                                    textposition="top center",
-                                    textfont=dict(size=10, color="#1E293B"),
-                                    marker=dict(size=11, color=clr, line=dict(width=1.2, color="#FFFFFF")),
-                                    hovertemplate=(
-                                        "<b>%{text}</b><br>"
-                                        "1Y Volatility: %{x:.1f}%<br>"
-                                        "1Y Total Return: %{y:+.1f}%<extra></extra>"
-                                    ),
+                    if not rr_pts.empty:
+                        x_lo = max(0.0, float(rr_pts["annualized_volatility_pct"].min()) - 2.2)
+                        x_hi = float(rr_pts["annualized_volatility_pct"].max()) + 2.4
+                        y_lo = min(float(rr_pts["tr_1y_cagr_pct"].min()) - 2.0, 0.0)
+                        y_hi = float(rr_pts["tr_1y_cagr_pct"].max()) + 3.0
+
+                        for cat_name, clr in (("REIT", REIT_BLUE), ("InvIT", INVIT_TEAL)):
+                            sub = rr_pts[rr_pts["category"] == cat_name]
+                            if not sub.empty:
+                                tpos = _smart_scatter_text_positions(
+                                    sub, "annualized_volatility_pct", "tr_1y_cagr_pct", 1.8, 3.0
                                 )
-                            )
-                    fig_rr.add_hline(
-                        y=RISK_FREE_RATE * 100.0,
-                        line_width=1.5,
-                        line_dash="dash",
-                        line_color=AMBER,
-                        annotation_text=f"India 10Y G-Sec Proxy ({RISK_FREE_RATE * 100:.2f}%)",
-                        annotation_position="top right",
-                        annotation_font=dict(size=10, color=AMBER),
-                    )
-                    fig_rr.update_layout(
-                        height=385,
-                        margin=dict(l=12, r=18, t=34, b=16),
-                        paper_bgcolor="#FFFFFF",
-                        plot_bgcolor="#FFFFFF",
-                        xaxis=dict(title="Annualized Volatility — 1Y Daily TRI (%)", gridcolor="#E2E8F0", zeroline=False),
-                        yaxis=dict(title="1Y Total Return CAGR (%)", gridcolor="#E2E8F0", zeroline=True, zerolinecolor="#CBD5E1"),
-                        legend=dict(orientation="h", yanchor="bottom", y=-0.22, xanchor="center", x=0.5),
-                    )
+                                fig_rr.add_trace(
+                                    go.Scatter(
+                                        x=sub["annualized_volatility_pct"],
+                                        y=sub["tr_1y_cagr_pct"],
+                                        mode="markers+text",
+                                        name=cat_name,
+                                        text=sub["short_name"],
+                                        textposition=tpos,
+                                        cliponaxis=False,
+                                        textfont=dict(size=10.5, color="#1E293B"),
+                                        marker=dict(
+                                            size=11,
+                                            color=clr,
+                                            line=dict(width=1.3, color="#FFFFFF"),
+                                        ),
+                                        hovertemplate=(
+                                            "<b>%{text}</b><br>"
+                                            "1Y Volatility: %{x:.1f}%<br>"
+                                            "1Y Total Return: %{y:+.1f}%<extra></extra>"
+                                        ),
+                                    )
+                                )
+                        fig_rr.add_hline(
+                            y=RISK_FREE_RATE * 100.0,
+                            line_width=1.5,
+                            line_dash="dash",
+                            line_color=AMBER,
+                            annotation_text=f"India 10Y G-Sec Proxy ({RISK_FREE_RATE * 100:.2f}%)",
+                            annotation_position="top right",
+                            annotation_font=dict(size=10.5, color=AMBER),
+                        )
+                        fig_rr.update_layout(
+                            height=400,
+                            margin=dict(l=58, r=32, t=35, b=50),
+                            paper_bgcolor="rgba(0,0,0,0)",
+                            plot_bgcolor="rgba(0,0,0,0)",
+                            xaxis=dict(
+                                title="Annualized Volatility — 1Y Daily TRI (%)",
+                                range=[x_lo, x_hi],
+                                gridcolor="#E2E8F0",
+                                zeroline=False,
+                            ),
+                            yaxis=dict(
+                                title="1Y Total Return (%)",
+                                range=[y_lo, y_hi],
+                                gridcolor="#E2E8F0",
+                                zeroline=True,
+                                zerolinecolor="#CBD5E1",
+                            ),
+                            legend=dict(
+                                traceorder="normal",
+                                orientation="h",
+                                yanchor="top",
+                                y=-0.16,
+                                xanchor="center",
+                                x=0.5,
+                            ),
+                        )
                     st.plotly_chart(fig_rr, width="stretch", config={"displayModeBar": False})
 
     # =======================================================================
-    # TAB 3 — Distribution Payout Tracker
+    # TAB 3 — Payout & Tax Tracker
     # =======================================================================
     with tab3:
         if filtered_df.empty:
             st.warning("No trusts match the active filter criteria.")
         else:
-            # 1. Universe TTM Tax-Split Overview Card
+            # 1. Universe TTM Tax-Head Composition Card
             with st.container(border=True):
                 st.markdown(
-                    "<div class='section-card-title'>Universe TTM Distribution Tax-Head Composition (100% Stacked)</div>"
-                    "<div class='section-card-sub'>Section 10(23FC) / 115UA breakdown across trailing 12-month payouts parsed from official NSE Corporate Actions.</div>",
+                    "<div class='card-title'>Universe TTM Tax-Head Composition (100% Stacked)</div>"
+                    "<div class='card-sub'>Section 10(23FC) / 115UA breakdown across trailing 12-month payouts parsed from official NSE Corporate Actions.</div>",
                     unsafe_allow_html=True,
                 )
                 tax_df = filtered_df.sort_values("ttm_interest_pct", ascending=True)
@@ -1199,114 +1689,213 @@ def main() -> None:
                     ("ttm_capital_repayment_pct", "Capital Repayment", TAX_CAP_REPAY),
                     ("ttm_other_pct", "Other / Treasury", TAX_OTHER),
                 ):
+                    vals = tax_df[col_name].fillna(0.0).tolist()
+                    inline_txt = [f"{v:.0f}%" if v >= 12.0 else "" for v in vals]
                     fig_tax.add_trace(
                         go.Bar(
                             y=tax_df["short_name"],
-                            x=tax_df[col_name].fillna(0.0),
+                            x=vals,
                             name=lbl,
                             orientation="h",
                             marker_color=clr,
+                            text=inline_txt,
+                            textposition="inside",
+                            insidetextanchor="middle",
+                            textfont=dict(color="#FFFFFF", size=10.5, family="Inter, sans-serif"),
                             hovertemplate=f"<b>%{{y}}</b><br>{lbl}: %{{x:.1f}}%<extra></extra>",
                         )
                     )
                 fig_tax.update_layout(
                     barmode="stack",
-                    height=max(300, len(tax_df) * 32 + 70),
-                    margin=dict(l=10, r=18, t=12, b=16),
-                    paper_bgcolor="#FFFFFF",
-                    plot_bgcolor="#FFFFFF",
+                    height=max(310, len(tax_df) * 32 + 78),
+                    margin=dict(l=10, r=20, t=40, b=36),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
                     xaxis=dict(title="Share of TTM DPU (%)", range=[0, 100], gridcolor="#E2E8F0"),
                     yaxis=dict(title="", automargin=True),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    legend=dict(
+                        traceorder="normal",
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.03,
+                        xanchor="left",
+                        x=0,
+                    ),
                 )
                 st.plotly_chart(fig_tax, width="stretch", config={"displayModeBar": False})
 
             st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
-            # 2. Single-Trust Payout Deep Dive
+            # 2. Single-Trust Quarterly Payout Deep Dive Card
             with st.container(border=True):
                 st.markdown(
-                    "<div class='section-card-title'>Single-Trust Quarterly Payout Deep Dive</div>"
-                    "<div class='section-card-sub'>Inspect full historical quarterly DPU trend, tax-component composition, and verbatim NSE disclosures.</div>",
+                    "<div class='card-title'>Single-Trust Quarterly Payout Deep Dive</div>"
+                    "<div class='card-sub'>Historical quarterly DPU composition and audited payout register.</div>",
                     unsafe_allow_html=True,
                 )
-                sel_trust_name = st.selectbox(
-                    "Select Trust",
-                    options=filtered_df["short_name"].tolist(),
-                    key="tab3_trust_select",
-                )
-                sel_tid = str(
-                    filtered_df.loc[filtered_df["short_name"] == sel_trust_name, "trust_id"].iloc[0]
-                )
-                t_hist = (
+
+                # Clean 4-column control row [1.7, 1.0, 1.1, 1.1]
+                dc1, dc2, dc3, dc4 = st.columns([1.7, 1.0, 1.1, 1.1], vertical_alignment="bottom")
+                with dc1:
+                    sel_trust_name = st.selectbox(
+                        "Select Trust",
+                        options=filtered_df["short_name"].tolist(),
+                        key="tab3_trust_select",
+                    )
+
+                sel_row = filtered_df[filtered_df["short_name"] == sel_trust_name].iloc[0]
+                sel_tid = str(sel_row["trust_id"])
+
+                # Determine dominant tax head for inline KPI
+                head_pairs = [
+                    ("Interest", float(sel_row["ttm_interest_pct"]) if not _is_nan(sel_row["ttm_interest_pct"]) else 0.0),
+                    ("Dividend", float(sel_row["ttm_dividend_pct"]) if not _is_nan(sel_row["ttm_dividend_pct"]) else 0.0),
+                    ("Cap Repay", float(sel_row["ttm_capital_repayment_pct"]) if not _is_nan(sel_row["ttm_capital_repayment_pct"]) else 0.0),
+                    ("Other", float(sel_row["ttm_other_pct"]) if not _is_nan(sel_row["ttm_other_pct"]) else 0.0),
+                ]
+                dom_head, dom_pct = max(head_pairs, key=lambda p: p[1])
+
+                with dc2:
+                    st.markdown(
+                        f"""<div class="inline-kpi">
+                            <div class="inline-kpi-label">TTM DPU (₹)</div>
+                            <div class="inline-kpi-val">{_fmt_inr(sel_row['ttm_dpu_inr'])}</div>
+                        </div>""",
+                        unsafe_allow_html=True,
+                    )
+                with dc3:
+                    st.markdown(
+                        f"""<div class="inline-kpi">
+                            <div class="inline-kpi-label">Dominant Tax Head</div>
+                            <div class="inline-kpi-val">{dom_head} ({dom_pct:.0f}%)</div>
+                        </div>""",
+                        unsafe_allow_html=True,
+                    )
+                with dc4:
+                    win_choice = st.segmented_control(
+                        "History Window",
+                        options=["12 Quarters", "Full History"],
+                        default="12 Quarters",
+                        key="tab3_window_toggle",
+                    )
+                    win_mode = win_choice or "12 Quarters"
+
+                t_hist_all = (
                     dists_df[dists_df["trust_id"] == sel_tid]
                     .sort_values("ex_date", ascending=True)
                     .copy()
                 )
+                t_hist_plot = (
+                    t_hist_all.tail(12).copy()
+                    if win_mode == "12 Quarters"
+                    else t_hist_all.copy()
+                )
 
-                if not t_hist.empty:
-                    # For unsplit historical rows (e.g. older YF payouts), plot under Unsplit/Other so bars always sum to exact total DPU
-                    has_split = t_hist["interest_inr"].notna()
-                    plot_int = np.where(has_split, t_hist["interest_inr"].fillna(0.0), 0.0)
-                    plot_div = np.where(has_split, t_hist["dividend_inr"].fillna(0.0), 0.0)
-                    plot_cap = np.where(has_split, t_hist["capital_repayment_inr"].fillna(0.0), 0.0)
+                if not t_hist_plot.empty:
+                    has_split = t_hist_plot["interest_inr"].notna()
+                    plot_int = np.where(has_split, t_hist_plot["interest_inr"].fillna(0.0), 0.0)
+                    plot_div = np.where(has_split, t_hist_plot["dividend_inr"].fillna(0.0), 0.0)
+                    plot_cap = np.where(has_split, t_hist_plot["capital_repayment_inr"].fillna(0.0), 0.0)
                     plot_oth = np.where(
                         has_split,
-                        t_hist["other_inr"].fillna(0.0),
-                        t_hist["amount_inr"].fillna(0.0),
+                        t_hist_plot["other_inr"].fillna(0.0),
+                        t_hist_plot["amount_inr"].fillna(0.0),
                     )
-                    x_labels = [
-                        f"{d[:7]}" for d in t_hist["ex_date"].tolist()
-                    ]
+                    x_labels = [d[:7] for d in t_hist_plot["ex_date"].tolist()]
 
                     fig_dpu = go.Figure()
                     fig_dpu.add_trace(go.Bar(x=x_labels, y=plot_int, name="Interest", marker_color=TAX_INTEREST))
                     fig_dpu.add_trace(go.Bar(x=x_labels, y=plot_div, name="Dividend", marker_color=TAX_DIVIDEND))
                     fig_dpu.add_trace(go.Bar(x=x_labels, y=plot_cap, name="Capital Repayment", marker_color=TAX_CAP_REPAY))
                     fig_dpu.add_trace(go.Bar(x=x_labels, y=plot_oth, name="Other / Unsplit", marker_color=TAX_OTHER))
-
-                    # Total DPU annotations above bars
                     fig_dpu.add_trace(
                         go.Scatter(
                             x=x_labels,
-                            y=t_hist["amount_inr"],
+                            y=t_hist_plot["amount_inr"],
                             mode="text",
-                            text=[f"₹{v:.2f}" for v in t_hist["amount_inr"]],
+                            text=[f"₹{v:.2f}" for v in t_hist_plot["amount_inr"]],
                             textposition="top center",
-                            textfont=dict(size=10, color=NAVY),
+                            textfont=dict(size=10.5, color=NAVY),
                             showlegend=False,
                             hoverinfo="skip",
                         )
                     )
-                    max_y = float(t_hist["amount_inr"].max()) * 1.18
+                    max_y = float(t_hist_plot["amount_inr"].max()) * 1.18
                     fig_dpu.update_layout(
                         barmode="stack",
                         height=330,
-                        margin=dict(l=12, r=12, t=20, b=16),
-                        paper_bgcolor="#FFFFFF",
-                        plot_bgcolor="#FFFFFF",
+                        margin=dict(l=46, r=16, t=38, b=38),
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        plot_bgcolor="rgba(0,0,0,0)",
                         xaxis=dict(title="Ex-Date Month", type="category"),
-                        yaxis=dict(title="Distribution Per Unit (₹)", range=[0, max_y], gridcolor="#E2E8F0"),
-                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                        yaxis=dict(
+                            title="Distribution Per Unit (₹)",
+                            range=[0, max_y],
+                            gridcolor="#E2E8F0",
+                        ),
+                        legend=dict(
+                            traceorder="normal",
+                            orientation="h",
+                            yanchor="bottom",
+                            y=1.03,
+                            xanchor="left",
+                            x=0,
+                        ),
                     )
                     st.plotly_chart(fig_dpu, width="stretch", config={"displayModeBar": False})
 
-                    # Audited Distribution Register Table (Most Recent First)
-                    reg = t_hist.sort_values("ex_date", ascending=False).copy()
+                    # Clean Zero-Scroll Distribution Register (2 decimals, '—' for zero, human source labels)
+                    reg = t_hist_plot.sort_values("ex_date", ascending=False).copy()
                     reg_disp = pd.DataFrame(
                         {
                             "Ex-Date": reg["ex_date"],
                             "Record Date": reg["record_date"].fillna("—"),
-                            "Total DPU (₹)": reg["amount_inr"].map(lambda v: _fmt_inr(v, 4)),
-                            "Interest (₹)": reg["interest_inr"].map(lambda v: _fmt_inr(v, 4)),
-                            "Dividend (₹)": reg["dividend_inr"].map(lambda v: _fmt_inr(v, 4)),
-                            "Cap Repay (₹)": reg["capital_repayment_inr"].map(lambda v: _fmt_inr(v, 4)),
-                            "Other (₹)": reg["other_inr"].map(lambda v: _fmt_inr(v, 4)),
-                            "Source": reg["source"],
-                            "NSE Disclosure Text": reg["raw_disclosure_text"].fillna("—"),
+                            "Total DPU": reg["amount_inr"].map(lambda v: _fmt_inr(v, 2)),
+                            "Interest": reg["interest_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                            "Dividend": reg["dividend_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                            "Cap Repay": reg["capital_repayment_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                            "Other": reg["other_inr"].map(lambda v: _fmt_inr(v, 2, zero_as_dash=True)),
+                            "Source": reg["source"].map(_human_source),
                         }
                     )
-                    st.dataframe(reg_disp, width="stretch", hide_index=True)
+                    st.dataframe(
+                        reg_disp,
+                        width="stretch",
+                        hide_index=True,
+                        column_config={
+                            "Ex-Date": st.column_config.TextColumn("Ex-Date", width=105),
+                            "Record Date": st.column_config.TextColumn("Record Date", width=105),
+                            "Total DPU": st.column_config.TextColumn("Total DPU", width=95),
+                            "Interest": st.column_config.TextColumn("Interest", width=90),
+                            "Dividend": st.column_config.TextColumn("Dividend", width=90),
+                            "Cap Repay": st.column_config.TextColumn("Cap Repay", width=95),
+                            "Other": st.column_config.TextColumn("Other", width=85),
+                            "Source": st.column_config.TextColumn("Source", width=115),
+                        },
+                    )
+
+                    # Full unwrapped verbatim NSE Corporate Actions disclosures inside clean expander
+                    nse_discs = reg[reg["raw_disclosure_text"].notna()].copy()
+                    with st.expander("View Verbatim NSE Corporate Action Disclosures", expanded=False):
+                        if nse_discs.empty:
+                            st.info("No verbatim NSE disclosure strings recorded for the selected window.")
+                        else:
+                            disc_rows_html = "".join(
+                                f"<tr>"
+                                f"<td style='white-space:nowrap; font-weight:600;'>{html.escape(str(r['ex_date']))}</td>"
+                                f"<td style='white-space:nowrap; font-weight:600;'>{_fmt_inr(r['amount_inr'], 3)}</td>"
+                                f"<td>{html.escape(str(r['raw_disclosure_text']))}</td>"
+                                f"</tr>"
+                                for _, r in nse_discs.iterrows()
+                            )
+                            st.markdown(
+                                "<table class='disc-table'>"
+                                "<thead><tr><th>Ex-Date</th><th>Total DPU</th><th>Official NSE Disclosure Text</th></tr></thead>"
+                                f"<tbody>{disc_rows_html}</tbody></table>",
+                                unsafe_allow_html=True,
+                            )
+
+            st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
             # 3. Concise Indian Pass-Through Tax Reference Card
             st.markdown(
@@ -1314,9 +1903,9 @@ def main() -> None:
                 <div class="tax-ref-card">
                     <strong>Indian Business Trust Pass-Through Tax Reference (Sec 10(23FC) &amp; Sec 115UA)</strong>
                     <ul>
-                        <li><strong>Interest Income:</strong> Taxable in the hands of the unitholder at their applicable income-tax slab rate (subject to TDS under Sec 194LBA: 10% for resident unitholders, 5% for non-residents).</li>
-                        <li><strong>Dividend Income:</strong> Exempt in the hands of unitholders under Sec 10(23FD) if the underlying SPV has <em>not</em> opted for the concessional Sec 115BAA corporate tax regime; taxable at slab rate if the SPV opted for Sec 115BAA.</li>
-                        <li><strong>Capital Repayment / SPV Debt Amortization:</strong> Reduces the unitholder's cost of acquisition (tax-deferred until unit sale); cumulative capital repayments exceeding original issue price are taxable as "Income from Other Sources" under Sec 56(2)(xii).</li>
+                        <li><strong>Interest Income:</strong> Taxable in the hands of the unitholder at their applicable income-tax slab rate (subject to TDS under Sec 194LBA: 10% resident, 5% non-resident).</li>
+                        <li><strong>Dividend Income:</strong> Exempt under Sec 10(23FD) if the underlying SPV has <em>not</em> opted for the Sec 115BAA concessional corporate tax regime; taxable at slab rate if the SPV opted for Sec 115BAA.</li>
+                        <li><strong>Capital Repayment / SPV Debt Amortization:</strong> Reduces unitholder cost of acquisition (tax-deferred until sale); cumulative capital repayments exceeding original issue price are taxable under Sec 56(2)(xii).</li>
                     </ul>
                 </div>
                 """,
@@ -1324,7 +1913,7 @@ def main() -> None:
             )
 
     # =======================================================================
-    # TAB 4 — Side-by-Side Comparison
+    # TAB 4 — Compare Trusts
     # =======================================================================
     with tab4:
         all_names = metrics_df["short_name"].tolist()
@@ -1337,11 +1926,11 @@ def main() -> None:
 
         with st.container(border=True):
             st.markdown(
-                "<div class='section-card-title'>Institutional Peer Comparison Setup</div>"
-                "<div class='section-card-sub'>Compare up to 4 trusts on normalized reinvested Total Return Index (Base = 100) and full IC fundamentals.</div>",
+                "<div class='card-title'>Institutional Peer Comparison Setup</div>"
+                "<div class='card-sub'>Compare up to 4 trusts on normalized reinvested Total Return Index (Base = 100) and full IC fundamentals.</div>",
                 unsafe_allow_html=True,
             )
-            sc1, sc2, sc3, sc4, sc5 = st.columns([1.4, 1.4, 1.4, 1.4, 1.4], vertical_alignment="bottom")
+            sc1, sc2, sc3, sc4, sc5 = st.columns([1.35, 1.35, 1.35, 1.35, 1.55], vertical_alignment="bottom")
             with sc1:
                 slot1 = st.selectbox(
                     "Trust 1",
@@ -1359,7 +1948,7 @@ def main() -> None:
             opt_names = ["None"] + all_names
             with sc3:
                 slot3 = st.selectbox(
-                    "Trust 3 (Optional)",
+                    "Trust 3",
                     options=opt_names,
                     index=_default_idx("IndiGrid", 3, opt_names),
                     key="cmp_slot3",
@@ -1388,11 +1977,13 @@ def main() -> None:
         if len(selected_names) < 2:
             st.info("Select at least 2 distinct trusts to compare side-by-side.")
         else:
+            st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+
             # Overlay TRI Chart
             with st.container(border=True):
                 st.markdown(
-                    f"<div class='section-card-title'>Normalized Total Return Index Overlay ({horizon} · Base = 100, Distributions Reinvested)</div>"
-                    "<div class='section-card-sub'>Rebased to 100 on each trust's first trading day within the selected horizon.</div>",
+                    f"<div class='card-title'>Normalized Total Return Index Overlay ({horizon} · Base = 100, Distributions Reinvested)</div>"
+                    "<div class='card-sub'>Rebased to 100 on each trust's first trading date inside the selected horizon.</div>",
                     unsafe_allow_html=True,
                 )
                 fig_cmp = go.Figure()
@@ -1436,79 +2027,43 @@ def main() -> None:
                 fig_cmp.add_hline(y=100.0, line_width=1, line_dash="dot", line_color="#94A3B8")
                 fig_cmp.update_layout(
                     height=370,
-                    margin=dict(l=12, r=16, t=16, b=12),
-                    paper_bgcolor="#FFFFFF",
-                    plot_bgcolor="#FFFFFF",
+                    margin=dict(l=48, r=20, t=34, b=34),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
                     xaxis=dict(showgrid=False, linecolor="#CBD5E1"),
                     yaxis=dict(title="Total Return Index (Base = 100)", gridcolor="#E2E8F0"),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    legend=dict(
+                        traceorder="normal",
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.02,
+                        xanchor="left",
+                        x=0,
+                    ),
                     hovermode="x unified",
                 )
                 st.plotly_chart(fig_cmp, width="stretch", config={"displayModeBar": False})
 
             st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
-            # Structured Side-by-Side IC Comparison Matrix
+            # Custom-Styled Institutional HTML Comparison Matrix (Zero Row Index, Best-Peer Highlight)
             selected_rows_map = {
                 s_name: metrics_df[metrics_df["short_name"] == s_name].iloc[0]
                 for s_name in selected_names
             }
-
-            matrix_specs: List[Tuple[str, str, Any]] = [
-                ("Pricing & Yield", "Universe Rank", lambda r: f"{int(r['rank'])}"),
-                ("Pricing & Yield", "Category / Sub-Sector", lambda r: f"{r['category']} · {r['sub_sector']}"),
-                ("Pricing & Yield", "Latest Price (₹)", lambda r: _fmt_inr(r["latest_price_inr"])),
-                ("Pricing & Yield", "TTM DPU (₹)", lambda r: _fmt_inr(r["ttm_dpu_inr"])),
-                (
-                    "Pricing & Yield",
-                    "TTM / Annualized Yield",
-                    lambda r: f"{float(r['annualized_yield_pct']):.2f}%*"
-                    if bool(r["is_partial_ttm"])
-                    else _fmt_pct(r["ttm_yield_pct"], decimals=2),
-                ),
-                ("Return Attribution", "1Y Price Return", lambda r: _fmt_pct(r["price_return_1y_pct"], signed=True, decimals=1)),
-                ("Return Attribution", "1Y Cash Distribution Return", lambda r: _fmt_pct(r["cash_dist_return_1y_pct"], signed=True, decimals=1)),
-                ("Return Attribution", "1Y Total Return (TRI)", lambda r: _fmt_pct(r["tr_1y_cagr_pct"], signed=True, decimals=1)),
-                ("Return Attribution", "3Y Price CAGR", lambda r: _fmt_pct(r["price_cagr_3y_pct"], signed=True, decimals=1)),
-                ("Return Attribution", "3Y Total Return CAGR (TRI)", lambda r: _fmt_pct(r["tr_3y_cagr_pct"], signed=True, decimals=1)),
-                ("Valuation & Leverage", "Published NAV (₹)", lambda r: _fmt_inr(r["published_nav_inr"])),
-                ("Valuation & Leverage", "Prem / Disc to NAV", lambda r: _fmt_pct(r["nav_premium_discount_pct"], signed=True, decimals=1)),
-                ("Valuation & Leverage", "Net Debt / GAV", lambda r: _fmt_pct(r["net_debt_to_gav_pct"], decimals=1)),
-                ("Valuation & Leverage", "Credit Rating", lambda r: str(r["credit_rating"])),
-                (
-                    "Operational KPIs",
-                    "Occupancy (%) / Residual Life",
-                    lambda r: f"{float(r['operational_metric_value']):.1f}% Occupancy"
-                    if r["category"] == "REIT"
-                    else f"{float(r['operational_metric_value']):.1f} Yrs Life",
-                ),
-                ("Operational KPIs", "WALE (Years, REITs)", lambda r: _fmt_num(r["wale_years"], 1)),
-                ("Risk & Sharpe", "Annualized Volatility (1Y)", lambda r: _fmt_pct(r["annualized_volatility_pct"], decimals=1)),
-                ("Risk & Sharpe", "Sharpe Ratio (1Y)", lambda r: _fmt_num(r["sharpe_ratio"], 2)),
-                ("Risk & Sharpe", "Max Drawdown (1Y)", lambda r: _fmt_pct(r["max_drawdown_1y_pct"], signed=True, decimals=1)),
-                ("Risk & Sharpe", "Composite Score (0–100)", lambda r: _fmt_num(r["composite_score"], 1)),
-                ("TTM Tax Split %", "Interest Share", lambda r: _fmt_pct(r["ttm_interest_pct"], decimals=1)),
-                ("TTM Tax Split %", "Dividend Share", lambda r: _fmt_pct(r["ttm_dividend_pct"], decimals=1)),
-                ("TTM Tax Split %", "Capital Repayment Share", lambda r: _fmt_pct(r["ttm_capital_repayment_pct"], decimals=1)),
-                ("TTM Tax Split %", "Other / Treasury Share", lambda r: _fmt_pct(r["ttm_other_pct"], decimals=1)),
-            ]
-
-            matrix_rows: List[Dict[str, str]] = []
-            for section, metric_lbl, fn in matrix_specs:
-                row_dict = {"Section": section, "Metric": metric_lbl}
-                for s_name in selected_names:
-                    row_dict[s_name] = fn(selected_rows_map[s_name])
-                matrix_rows.append(row_dict)
-
             with st.container(border=True):
                 st.markdown(
-                    "<div class='section-card-title'>Structured Side-by-Side IC Comparison Matrix</div>",
+                    "<div class='card-title'>Side-by-Side Investment Committee Comparison Matrix</div>"
+                    "<div class='card-sub'>Strongest peer metric per comparable numeric row is subtly highlighted in emerald.</div>",
                     unsafe_allow_html=True,
                 )
-                st.dataframe(pd.DataFrame(matrix_rows), width="stretch", hide_index=True, height=620)
+                st.markdown(
+                    _render_ic_comparison_html(selected_names, selected_rows_map),
+                    unsafe_allow_html=True,
+                )
 
     # =======================================================================
-    # TAB 5 — Data & Auditable Excel Export
+    # TAB 5 — Data & Excel Audit
     # =======================================================================
     with tab5:
         excel_bytes, sheet_counts = build_cached_excel_bytes()
@@ -1521,12 +2076,12 @@ def main() -> None:
             with ec1:
                 st.markdown(
                     f"""
-                    <div class="section-card-title">4-Sheet Institutional Excel Audit Workbook</div>
-                    <div class="section-card-sub" style="margin-bottom:0.35rem;">
+                    <div class="card-title">4-Sheet Institutional Excel Audit Workbook</div>
+                    <div class="card-sub" style="margin-bottom:0.4rem;">
                         Calibri 11 executive formatting · Live <code>SUMIFS</code>, NAV Prem/Disc, and exact day-count CAGR formulas
                         with <code>0.00%</code> Python-vs-Excel variance reconciliation checks.
                     </div>
-                    <div style="font-size:0.78rem; color:#475569;">
+                    <div style="font-size:0.79rem; color:#475569; line-height:1.5;">
                         <strong>Sheet 1:</strong> Summary_Metrics ({sheet_counts['Summary_Metrics']} rows) &nbsp;|&nbsp;
                         <strong>Sheet 2:</strong> Calculation_Audit ({sheet_counts['Calculation_Audit']} live formula rows) &nbsp;|&nbsp;
                         <strong>Sheet 3:</strong> Historical_Daily_Prices ({sheet_counts['Historical_Daily_Prices']:,} rows) &nbsp;|&nbsp;
@@ -1546,11 +2101,10 @@ def main() -> None:
 
         st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
-        # 2. Database & Ticker Health Audit Table
-        dist_src_counts = (
-            dists_df.groupby(["trust_id", "source"]).size().unstack(fill_value=0)
-        )
+        # 2. Zero-Scroll Database & Ticker Health Audit Table
+        dist_src_counts = dists_df.groupby(["trust_id", "source"]).size().unstack(fill_value=0)
         health_rows: List[Dict[str, Any]] = []
+        notes_rows: List[Tuple[str, str]] = []
         for _, r in trusts_df.sort_values(["category", "short_name"], ascending=[False, True]).iterrows():
             tid = str(r["trust_id"])
             nse_c = int(dist_src_counts.loc[tid, "nse_corp_actions"]) if (tid in dist_src_counts.index and "nse_corp_actions" in dist_src_counts.columns) else 0
@@ -1559,25 +2113,52 @@ def main() -> None:
             health_rows.append(
                 {
                     "Trust": r["short_name"],
-                    "Category": r["category"],
+                    "Cat": r["category"],
                     "Resolved Ticker": r["active_ticker"],
-                    "Status": r["ticker_status"],
+                    "Status": "Primary NSE" if r["ticker_status"] == "ACTIVE" else "Verified Fallback",
                     "Price Rows": int(r["price_row_count"]),
                     "Date Span": f"{r['earliest_price_date']} → {r['latest_price_date']}",
-                    "NSE Dists": nse_c,
-                    "JSON Dists": json_c,
-                    "YF Dists": yf_c,
-                    "Data Source Note": r["data_source_note"],
+                    "NSE Official": nse_c,
+                    "SEBI Filing": json_c,
+                    "Yahoo Finance": yf_c,
                 }
             )
+            notes_rows.append((str(r["short_name"]), str(r["data_source_note"])))
 
         with st.container(border=True):
             st.markdown(
-                "<div class='section-card-title'>Database &amp; Ticker Health Audit</div>"
-                "<div class='section-card-sub'>Resolution status, daily price history depth, 3-tier distribution source counts, and fundamental disclosure notes.</div>",
+                "<div class='card-title'>Database &amp; Ticker Health Audit</div>"
+                "<div class='card-sub'>Resolution status, daily price history depth, and 3-tier distribution source breakdown across all 13 trusts.</div>",
                 unsafe_allow_html=True,
             )
-            st.dataframe(pd.DataFrame(health_rows), width="stretch", hide_index=True)
+            st.dataframe(
+                pd.DataFrame(health_rows),
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Trust": st.column_config.TextColumn("Trust", width=155),
+                    "Cat": st.column_config.TextColumn("Cat", width=58),
+                    "Resolved Ticker": st.column_config.TextColumn("Resolved Ticker", width=148),
+                    "Status": st.column_config.TextColumn("Status", width=122),
+                    "Price Rows": st.column_config.NumberColumn("Price Rows", format="%d", width=88),
+                    "Date Span": st.column_config.TextColumn("Date Span", width=185),
+                    "NSE Official": st.column_config.NumberColumn("NSE Official", format="%d", width=92),
+                    "SEBI Filing": st.column_config.NumberColumn("SEBI Filing", format="%d", width=88),
+                    "Yahoo Finance": st.column_config.NumberColumn("Yahoo Finance", format="%d", width=102),
+                },
+            )
+            with st.expander("View Per-Trust Fundamental Disclosure & Audit Notes", expanded=False):
+                notes_html = "".join(
+                    f"<tr><td style='white-space:nowrap; font-weight:600;'>{html.escape(t)}</td>"
+                    f"<td>{html.escape(n)}</td></tr>"
+                    for t, n in notes_rows
+                )
+                st.markdown(
+                    "<table class='disc-table'>"
+                    "<thead><tr><th>Trust</th><th>SEBI Filing &amp; Valuation Audit Note</th></tr></thead>"
+                    f"<tbody>{notes_html}</tbody></table>",
+                    unsafe_allow_html=True,
+                )
 
         st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
@@ -1585,21 +2166,21 @@ def main() -> None:
         with st.container(border=True):
             st.markdown(
                 """
-                <div class="section-card-title">Methodology &amp; Formulas Transparency</div>
-                <div style="font-size:0.83rem; color:#1E293B; line-height:1.55; margin-top:0.35rem;">
-                    <p style="margin-bottom:0.45rem;">
+                <div class="card-title">Methodology &amp; Composite Score Transparency</div>
+                <div style="font-size:0.83rem; color:#1E293B; line-height:1.58; margin-top:0.38rem;">
+                    <p style="margin-bottom:0.48rem;">
                         <strong>1. Distribution-Adjusted Total Return Index (TRI):</strong> Initialized at 100.0 on each trust's first trading day, reinvesting every reconciled cash distribution on its ex-date at the raw closing price:
                         <code>TRI_t = TRI_(t-1) × (Close_t + DPU_t) / Close_(t-1)</code>.
                     </p>
-                    <p style="margin-bottom:0.45rem;">
+                    <p style="margin-bottom:0.48rem;">
                         <strong>2. Exact Day-Count Total Return CAGR:</strong> Computed over exact calendar days between the nearest prior trading date and the latest trading date:
                         <code>CAGR = (TRI_end / TRI_start)^(365.25 / days) − 1</code>. Trusts with listing history shorter than the lookback horizon return <code>—</code> (never extrapolated).
                     </p>
-                    <p style="margin-bottom:0.45rem;">
-                        <strong>3. Partial-Year Yield Annualization (*):</strong> For trusts listed fewer than 350 days (e.g. Bagmane Prime Office REIT, listed May 2026), actual trailing DPU is preserved in <code>TTM DPU</code> while <code>Annualized Yield</code> scales completed quarterly payouts (<code>TTM DPU × 4 / Qtrs / Price</code>, capped at 25%) for fair peer comparison in the Composite Score.
+                    <p style="margin-bottom:0.48rem;">
+                        <strong>3. Partial-Year Yield Annualization (*):</strong> For trusts listed fewer than 350 days (e.g., Bagmane Prime Office REIT, listed May 2026), actual trailing DPU is preserved in <code>TTM DPU</code> while <code>Annualized Yield</code> scales completed quarterly payouts (<code>TTM DPU × 4 / Qtrs / Price</code>, capped at 25%) for fair peer scoring.
                     </p>
                     <p style="margin-bottom:0;">
-                        <strong>4. Institutional Composite Score (0–100):</strong> Percentile-ranked across active trusts with dynamic NaN weight re-normalization — <strong>Yield 30%</strong> (higher better), <strong>NAV Discount 25%</strong> (lower Prem/Disc better), <strong>Balance Sheet Safety 20%</strong> (lower Net Debt/GAV better), <strong>1Y Sharpe Ratio 15%</strong> (Rf = 6.50%, higher better), and <strong>Operational Visibility 10%</strong> (normalized within REIT / InvIT category).
+                        <strong>4. Institutional Composite Score (0–100):</strong> Percentile-ranked across active trusts with dynamic NaN weight re-normalization — <strong>Yield 30%</strong> (higher better), <strong>NAV Discount 25%</strong> (lower Prem/Disc better), <strong>Low Net Debt/GAV 20%</strong> (lower better), <strong>1Y Sharpe Ratio 15%</strong> (Rf = 6.50%, higher better), and <strong>Operational Visibility 10%</strong> (normalized within REIT / InvIT category).
                     </p>
                 </div>
                 """,
