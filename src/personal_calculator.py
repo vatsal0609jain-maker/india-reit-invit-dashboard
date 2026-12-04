@@ -522,10 +522,23 @@ def calculate_personal_return(
         tr["taxable_cg_inr"] = taxable_cg
         tr["cap_repay_received_inr"] = cap_repay_total
 
+    # Indian Income Tax intra-head set-off rules (Sec 70):
+    # - STCL can be set off against both STCG and LTCG.
+    # - LTCL can ONLY be set off against LTCG (never against STCG).
+    if total_stcg < 0.0 and total_ltcg > 0.0:
+        net_ltcg = max(0.0, total_ltcg + total_stcg)
+        net_stcg = 0.0
+    elif total_ltcg < 0.0 and total_stcg > 0.0:
+        net_stcg = total_stcg
+        net_ltcg = 0.0
+    else:
+        net_stcg = max(0.0, total_stcg)
+        net_ltcg = max(0.0, total_ltcg)
+
     if cfg.include_exit_cg_tax:
-        stcg_tax_inr = max(0.0, total_stcg) * STCG_RATE * cfg.cess_multiplier
+        stcg_tax_inr = net_stcg * STCG_RATE * cfg.cess_multiplier
         ltcg_exemption = LTCG_EXEMPTION_INR if cfg.apply_ltcg_exemption else 0.0
-        ltcg_tax_inr = max(0.0, total_ltcg - ltcg_exemption) * LTCG_RATE * cfg.cess_multiplier
+        ltcg_tax_inr = max(0.0, net_ltcg - ltcg_exemption) * LTCG_RATE * cfg.cess_multiplier
         exit_cg_tax_inr = stcg_tax_inr + ltcg_tax_inr
     else:
         stcg_tax_inr = 0.0
@@ -715,6 +728,8 @@ def calculate_personal_return(
         "adjusted_cost_basis_inr": adjusted_cost_basis_inr,
         "stcg_inr": total_stcg,
         "ltcg_inr": total_ltcg,
+        "net_stcg_inr": net_stcg,
+        "net_ltcg_inr": net_ltcg,
         "stcg_tax_inr": stcg_tax_inr,
         "ltcg_tax_inr": ltcg_tax_inr,
         "exit_cg_tax_inr": exit_cg_tax_inr,
