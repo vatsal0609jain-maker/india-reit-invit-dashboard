@@ -1,0 +1,54 @@
+name: Daily Indian REIT & InvIT Price Refresh
+
+on:
+  schedule:
+    # 12:42 UTC = 6:12 PM IST, Monday-Friday (after NSE/BSE 3:30 PM close & settlement)
+    - cron: '42 12 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-reit-invit-price-update
+  cancel-in-progress: false
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install minimal pipeline dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy requests python-dateutil
+
+      - name: Run safe incremental daily price & distribution sync
+        run: python -m src.fetch_data --mode daily
+
+      - name: Verify metrics engine across all 13 trusts
+        run: python -m src.compute_metrics
+
+      - name: Commit and push updated SQLite database if changed
+        run: |
+          if [ -n "$(git status --porcelain data/reit_invit.db)" ]; then
+            TODAY_IST="$(TZ='Asia/Kolkata' date +%Y-%m-%d)"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/reit_invit.db
+            git commit -m "chore: daily REIT & InvIT price update (${TODAY_IST})"
+            git push origin main
+          else
+            echo "No new trading data (e.g., Indian market holiday) — skipping commit."
+          fi

@@ -8,6 +8,7 @@ on Streamlit Community Cloud with zero live network calls on page load.
 from __future__ import annotations
 
 import html
+import os
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -24,6 +25,7 @@ from src.compute_metrics import (
     load_database_tables,
 )
 from src.export_excel import build_personal_return_excel, generate_audit_excel
+from src.fetch_data import PROFILES_PATH, fetch_data
 from src.personal_calculator import (
     TaxConfig,
     calculate_personal_return,
@@ -144,6 +146,17 @@ CUSTOM_CSS = """
     background-color: #020617 !important;
     color: #38BDF8 !important;
     font-size: 0.74rem;
+}
+[data-testid="stSidebar"] .stButton > button,
+[data-testid="stSidebar"] .stButton > button * {
+    background-color: #FFFFFF !important;
+    color: #0F172A !important;
+    border-color: #CBD5E1 !important;
+}
+[data-testid="stSidebar"] .stButton > button:hover,
+[data-testid="stSidebar"] .stButton > button:hover * {
+    background-color: #E2E8F0 !important;
+    color: #0F172A !important;
 }
 
 /* Deep-Navy Hero Banner */
@@ -651,11 +664,22 @@ SOURCE_LABEL_MAP = {
 
 
 # ---------------------------------------------------------------------------
-# Cached SQLite Data Loader (Zero Live Network Calls)
+# Cached SQLite Data Loader (Zero Live Network Calls on Page Load)
 # ---------------------------------------------------------------------------
+def _get_data_mtimes() -> Tuple[float, float]:
+    """Return file modification timestamps for DB and profiles to bust cache automatically."""
+    db_mtime = os.path.getmtime(DB_PATH) if DB_PATH.exists() else 0.0
+    profiles_mtime = os.path.getmtime(PROFILES_PATH) if PROFILES_PATH.exists() else 0.0
+    return db_mtime, profiles_mtime
+
+
 @st.cache_data(ttl=600)
-def load_dashboard_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_dashboard_data(
+    db_mtime: float,
+    profiles_mtime: float,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load SQLite tables and computed metrics exclusively from `data/reit_invit.db`."""
+    _ = (db_mtime, profiles_mtime)
     trusts_df, prices_df, dists_df = load_database_tables(DB_PATH)
     metrics_df, tri_panel_df = compute_all_metrics(
         db_path=DB_PATH, risk_free_rate=RISK_FREE_RATE
@@ -664,9 +688,14 @@ def load_dashboard_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.
 
 
 @st.cache_data(ttl=600)
-def build_cached_excel_bytes() -> Tuple[bytes, Dict[str, int]]:
+def build_cached_excel_bytes(
+    db_mtime: float,
+    profiles_mtime: float,
+) -> Tuple[bytes, Dict[str, int]]:
     """Generate and cache the 4-sheet auditable Excel workbook in memory."""
-    trusts_df, prices_df, dists_df, metrics_df, tri_panel_df = load_dashboard_data()
+    trusts_df, prices_df, dists_df, metrics_df, tri_panel_df = load_dashboard_data(
+        db_mtime, profiles_mtime
+    )
     buf, counts = generate_audit_excel(
         db_path=DB_PATH,
         risk_free_rate=RISK_FREE_RATE,
@@ -2016,7 +2045,10 @@ def main() -> None:
         )
         st.stop()
 
-    trusts_df, prices_df, dists_df, metrics_df, tri_panel_df = load_dashboard_data()
+    db_mtime, profiles_mtime = _get_data_mtimes()
+    trusts_df, prices_df, dists_df, metrics_df, tri_panel_df = load_dashboard_data(
+        db_mtime, profiles_mtime
+    )
 
     reit_count = int((metrics_df["category"] == "REIT").sum())
     invit_count = int((metrics_df["category"] == "InvIT").sum())
@@ -2066,16 +2098,32 @@ def main() -> None:
         )
 
         st.markdown("<hr/>", unsafe_allow_html=True)
-        with st.expander("Local DB Refresh (CLI)", expanded=False):
+        with st.expander("Auto-Refresh & Data Sync", expanded=False):
             st.markdown(
-                "<div style='font-size:0.75rem; color:#CBD5E1; margin-bottom:0.4rem;'>"
-                "Cloud deployment serves the prebuilt SQLite database with zero live NSE/YF calls. "
-                "To refresh locally, run:</div>",
+                f"""
+                <div style="font-size:0.74rem; color:#CBD5E1; line-height:1.48; margin-bottom:0.55rem;">
+                    <div><strong>Price Sync Schedule:</strong> Mon–Fri, 6:12 PM IST (GitHub Actions)</div>
+                    <div style="margin-top:0.28rem;"><strong>Published NAV Updates:</strong> Half-Yearly / Quarterly (SEBI Filings via <code>trust_profiles.json</code>)</div>
+                    <div style="margin-top:0.28rem;"><strong>Latest Trading Date:</strong> {latest_trade_date}</div>
+                </div>
+                """,
                 unsafe_allow_html=True,
             )
-            st.code("python -m src.fetch_data", language="bash")
+            if st.button(
+                "Refresh Latest Prices Now",
+                key="sidebar_refresh_prices_btn",
+                width="stretch",
+            ):
+                with st.spinner("Refreshing latest NSE/BSE prices..."):
+                    try:
+                        fetch_data(mode="daily")
+                    except Exception as exc:
+                        st.warning(f"Refresh skipped cleanly (existing data preserved): {exc}")
+                    else:
+                        st.cache_data.clear()
+                        st.rerun()
             st.markdown(
-                f"<div style='font-size:0.70rem; color:#94A3B8;'>Last DB sync: {last_updated_utc}</div>",
+                f"<div style='font-size:0.69rem; color:#94A3B8; margin-top:0.4rem;'>Last DB sync: {last_updated_utc}</div>",
                 unsafe_allow_html=True,
             )
 
@@ -3016,7 +3064,7 @@ def main() -> None:
     # TAB 6 — Data & Excel
     # =======================================================================
     with tab6:
-        excel_bytes, sheet_counts = build_cached_excel_bytes()
+        excel_bytes, sheet_counts = build_cached_excel_bytes(db_mtime, profiles_mtime)
         today_tag = datetime.now().strftime("%Y%m%d")
         filename = f"Indian_REIT_InvIT_Analytics_{today_tag}.xlsx"
 

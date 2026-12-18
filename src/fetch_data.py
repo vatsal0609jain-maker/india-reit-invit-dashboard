@@ -1,28 +1,31 @@
-"""Idempotent SQLite ingestion pipeline for Listed Indian REITs & InvITs.
+"""Safe incremental & full SQLite ingestion pipeline for Listed Indian REITs & InvITs.
 
 Features:
-- Validates `data/trust_profiles.json` schema and tax-split invariants.
-- Evaluates ALL candidate Yahoo Finance tickers per trust (`auto_adjust=False`)
-  and picks the deepest valid daily history (preferring `.NS` over `.BO` when
-  row counts are within 10%).
-- Falls back automatically to NSE India's historical equity API for thinly
-  traded InvITs (e.g. `CAPINVIT`, `NHIT`) whenever `yfinance` returns < 20 rows.
-- Fetches official NSE Corporate Actions cash distributions via
-  `src/fetch_nse_distributions.py` and reconciles payouts with a strict 3-tier
-  waterfall (+/-10-day ex-date deduplication):
-    1. Official NSE Corporate Actions API (`nse_corp_actions`)
-    2. Curated `trust_profiles.json` (`trust_profiles`)
-    3. `yfinance` `.dividends` (`yfinance`)
+- Supports `--mode daily` (default, fast 30-day incremental upsert for GitHub Actions
+  and on-demand UI refreshes) and `--mode full` (5-year full backfill upsert).
+- NEVER drops, truncates, or wipes existing rows in `daily_prices` or `distributions`.
+  Uses `INSERT OR REPLACE` for `daily_prices` and a strict non-destructive priority
+  upsert for `distributions` so existing `nse_corp_actions` rows are NEVER overwritten
+  by lower-priority `yfinance` or `trust_profiles` records within +/-10 days.
+- Handles thinly traded and NSE-fallback trusts (`CAPINVIT`, `NHIT`, `BAGMANE`, `KRT`,
+  `CUBEINVIT`, `INDUSINVIT`) by probing all `yfinance` candidates (including `.BO`
+  BSE codes) AND NSE's historical API when reachable, failing gracefully on cloud
+  HTTP 403 / timeout without crashing or losing historical rows.
+- Enforces pre-commit row-count guardrails (`daily_prices`, `distributions`, and
+  `nse_corp_actions` counts must NEVER decrease) before committing to SQLite.
 
 Run via:
-    python -m src.fetch_data
+    python -m src.fetch_data --mode daily
+    python -m src.fetch_data --mode full
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -49,10 +52,21 @@ PROFILES_PATH = DATA_DIR / "trust_profiles.json"
 DB_PATH = DATA_DIR / "reit_invit.db"
 
 LOOKBACK_YEARS = 5
+DAILY_LOOKBACK_DAYS = 35
 DEDUP_WINDOW_DAYS = 10
 MIN_YF_ROWS_BEFORE_NSE_FALLBACK = 20
 MIN_HEALTHY_TRADING_DAYS = 60
 NS_OVER_BO_ROW_TOLERANCE = 0.90  # Prefer .NS if >= 90% of max candidate row count
+
+THIN_OR_FALLBACK_TRUST_IDS = frozenset(
+    {"CAPINVIT", "NHIT", "BAGMANE", "KRT", "CUBEINVIT", "INDUSINVIT"}
+)
+
+DIST_SOURCE_PRIORITY: Dict[str, int] = {
+    "nse_corp_actions": 3,
+    "trust_profiles": 2,
+    "yfinance": 1,
+}
 
 NSE_HIST_ENDPOINTS = (
     "https://www.nseindia.com/api/historicalOR/cm/equity",
@@ -101,7 +115,7 @@ logger = logging.getLogger("fetch_data")
 
 @dataclass
 class TrustIngestionResult:
-    """Audit summary of ticker resolution and 3-tier distribution reconciliation."""
+    """Audit summary of ticker resolution, incremental delta, and distribution counts."""
 
     trust_id: str
     name: str
@@ -114,6 +128,11 @@ class TrustIngestionResult:
     price_row_count: int
     earliest_date: Optional[str]
     latest_date: Optional[str]
+    latest_price_inr: Optional[float] = None
+    prev_latest_date: Optional[str] = None
+    prev_latest_price_inr: Optional[float] = None
+    rows_added: int = 0
+    fetch_succeeded: bool = False
     nse_dist_count: int = 0
     json_dist_count: int = 0
     yf_dist_count: int = 0
@@ -261,7 +280,6 @@ def init_db(conn: sqlite3.Connection) -> None:
         """
     )
 
-    # Idempotent migration for databases created prior to adding audit columns
     existing_cols = {
         row[1] for row in conn.execute("PRAGMA table_info(distributions)").fetchall()
     }
@@ -276,25 +294,10 @@ def init_db(conn: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 # Yahoo Finance Probing & NSE Historical Equity Fallback
 # ---------------------------------------------------------------------------
-def _fetch_single_yf_ticker(
-    symbol: str,
-    start_str: str,
-    end_str: str,
+def _clean_yf_history_df(
+    hist: Optional[pd.DataFrame],
 ) -> Tuple[pd.DataFrame, List[Tuple[str, float]]]:
-    """Fetch up to 5Y daily OHLCV (auto_adjust=False) and dividends for one symbol."""
-    try:
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(
-            start=start_str,
-            end=end_str,
-            interval="1d",
-            auto_adjust=False,
-            actions=True,
-        )
-    except Exception as exc:
-        logger.debug("Ticker probe failed for %s: %s", symbol, exc)
-        return pd.DataFrame(), []
-
+    """Normalize a yfinance history DataFrame into clean OHLCV rows and dividends."""
     if hist is None or hist.empty or "Close" not in hist.columns:
         return pd.DataFrame(), []
 
@@ -338,6 +341,42 @@ def _fetch_single_yf_ticker(
     return clean_df.reset_index(drop=True), yf_divs
 
 
+def _fetch_single_yf_ticker(
+    symbol: str,
+    start_str: Optional[str] = None,
+    end_str: Optional[str] = None,
+    period: Optional[str] = None,
+) -> Tuple[pd.DataFrame, List[Tuple[str, float]]]:
+    """Fetch daily OHLCV (`auto_adjust=False`) and dividends for one Yahoo symbol."""
+    try:
+        ticker = yf.Ticker(symbol)
+        if period is not None:
+            hist = ticker.history(
+                period=period,
+                interval="1d",
+                auto_adjust=False,
+                actions=True,
+            )
+            clean_df, yf_divs = _clean_yf_history_df(hist)
+            if not clean_df.empty:
+                return clean_df, yf_divs
+            # Fallback to explicit date bounds if period query returned empty (common on .BO)
+            if start_str is None or end_str is None:
+                return pd.DataFrame(), []
+        hist = ticker.history(
+            start=start_str,
+            end=end_str,
+            interval="1d",
+            auto_adjust=False,
+            actions=True,
+        )
+    except Exception as exc:
+        logger.debug("Ticker probe failed for %s: %s", symbol, exc)
+        return pd.DataFrame(), []
+
+    return _clean_yf_history_df(hist)
+
+
 def _fetch_nse_historical_prices(
     nse_symbol: str,
     nse_series: str,
@@ -346,17 +385,18 @@ def _fetch_nse_historical_prices(
     session: requests.Session,
     max_chunks: int = 24,
     polite_delay_sec: float = 0.45,
-) -> pd.DataFrame:
+) -> Tuple[pd.DataFrame, bool]:
     """Fallback fetcher pulling daily OHLCV directly from NSE historical equity API.
 
-    NSE's `historicalOR/cm/equity` endpoint returns up to ~70 trading rows per
-    request (most recent first). This helper paginates backwards cleanly from
-    `end_dt` down to `start_dt` so thinly traded InvITs (`CAPINVIT`, `NHIT`)
-    obtain complete multi-year NSE daily close history.
+    Returns `(df, blocked_or_errored)` where `blocked_or_errored` is `True` if
+    NSE returned HTTP 403/401 or timed out on every endpoint attempt, allowing
+    callers to log a clear warning and preserve existing SQLite rows gracefully.
     """
     collected: Dict[str, Dict[str, Any]] = {}
     chunk_end = end_dt
     consecutive_empty = 0
+    saw_block_or_timeout = False
+    saw_200 = False
 
     for chunk_idx in range(max_chunks):
         if chunk_end < start_dt or consecutive_empty >= 2:
@@ -364,7 +404,6 @@ def _fetch_nse_historical_prices(
         if chunk_idx > 0:
             time.sleep(polite_delay_sec)
 
-        # NSE historicalOR/cm/equity enforces a <= 1-year date span per request
         chunk_start = max(start_dt, chunk_end - timedelta(days=360))
         from_param = chunk_start.strftime("%d-%m-%Y")
         to_param = chunk_end.strftime("%d-%m-%Y")
@@ -376,9 +415,13 @@ def _fetch_nse_historical_prices(
                 f"&series=[%22{nse_series}%22]&from={from_param}&to={to_param}"
             )
             try:
-                resp = session.get(url, timeout=12.0)
+                resp = session.get(url, timeout=10.0)
+                if resp.status_code in (401, 403, 429):
+                    saw_block_or_timeout = True
+                    continue
                 if resp.status_code != 200:
                     continue
+                saw_200 = True
                 if not resp.text.lstrip().startswith("{"):
                     continue
                 payload = resp.json()
@@ -387,9 +430,13 @@ def _fetch_nse_historical_prices(
                     rows = data
                     break
             except (requests.RequestException, ValueError):
+                saw_block_or_timeout = True
                 continue
 
         if not rows:
+            if saw_block_or_timeout and not saw_200:
+                # Fast-fail when cloud IP is blocked by NSE WAF
+                break
             consecutive_empty += 1
             chunk_end = chunk_start - timedelta(days=1)
             continue
@@ -436,42 +483,192 @@ def _fetch_nse_historical_prices(
         if earliest_in_chunk is None or new_rows_added == 0:
             chunk_end = chunk_start - timedelta(days=1)
         elif len(rows) < 65:
-            # Entire 360-day window returned without hitting NSE's 70-row page cap
             chunk_end = chunk_start - timedelta(days=1)
         else:
             chunk_end = earliest_in_chunk - timedelta(days=1)
 
+    blocked = saw_block_or_timeout and not saw_200 and not collected
     if not collected:
-        return pd.DataFrame()
+        return pd.DataFrame(), blocked
 
     df = pd.DataFrame(collected.values()).sort_values("date").reset_index(drop=True)
-    return df
+    return df, False
 
 
-def resolve_trust_prices(
+def _resolve_daily_prices(
+    entry: TrustRegistryEntry,
+    today: date,
+    nse_session: requests.Session,
+    nse_blocked: bool,
+    prev_state: Dict[str, Any],
+) -> Tuple[Optional[str], str, pd.DataFrame, List[Tuple[str, float]], bool]:
+    """Fetch last ~30 days of daily prices for one trust in safe incremental mode.
+
+    Returns `(resolved_ticker, ticker_status, fetched_df, yf_dividends, nse_blocked)`.
+    """
+    start_dt = today - timedelta(days=DAILY_LOOKBACK_DAYS)
+    start_str = start_dt.isoformat()
+    end_str = (today + timedelta(days=2)).isoformat()
+    fresh_cutoff = (today - timedelta(days=4)).isoformat()
+
+    prev_ticker: Optional[str] = prev_state.get("active_ticker")
+    prev_latest: Optional[str] = prev_state.get("latest_price_date")
+    is_thin_or_fallback = entry.trust_id in THIN_OR_FALLBACK_TRUST_IDS
+
+    # Ordered deduplicated candidate list: try known working yfinance active_ticker first
+    candidates_to_try: List[str] = []
+    if prev_ticker and "(NSE)" not in prev_ticker:
+        candidates_to_try.append(prev_ticker)
+    for sym in entry.candidate_tickers:
+        if sym not in candidates_to_try:
+            candidates_to_try.append(sym)
+
+    found: List[Tuple[str, pd.DataFrame, List[Tuple[str, float]]]] = []
+
+    if not is_thin_or_fallback and candidates_to_try:
+        # Fast path for liquid NSE primary trusts: probe active_ticker first
+        first_sym = candidates_to_try[0]
+        df0, divs0 = _fetch_single_yf_ticker(
+            first_sym, start_str=start_str, end_str=end_str, period="1mo"
+        )
+        if not df0.empty:
+            found.append((first_sym, df0, divs0))
+            latest0 = str(df0["date"].iloc[-1])
+            is_fresh = latest0 >= fresh_cutoff and (
+                prev_latest is None or latest0 >= prev_latest
+            )
+            if is_fresh:
+                status = "ACTIVE" if first_sym == entry.primary_ticker else "FALLBACK"
+                return first_sym, status, df0, divs0, nse_blocked
+
+        # Otherwise probe remaining fallback candidates
+        for sym in candidates_to_try[1:]:
+            df_c, divs_c = _fetch_single_yf_ticker(
+                sym, start_str=start_str, end_str=end_str, period="1mo"
+            )
+            if not df_c.empty:
+                found.append((sym, df_c, divs_c))
+    else:
+        # Thinly traded or NSE-fallback trusts: evaluate ALL yfinance candidates
+        # (including BSE codes 544338.BO, 543385.BO, 544758.BO, 544481.BO, 543899.BO, 544137.BO)
+        for sym in candidates_to_try:
+            df_c, divs_c = _fetch_single_yf_ticker(
+                sym, start_str=start_str, end_str=end_str, period="1mo"
+            )
+            if not df_c.empty:
+                found.append((sym, df_c, divs_c))
+
+    best_sym: Optional[str] = None
+    best_df = pd.DataFrame()
+    best_divs: List[Tuple[str, float]] = []
+
+    if found:
+        # Prefer multi-day history (>=5 rows) over 1-2 row stubs; then freshest date,
+        # then .NS preference, then highest row count.
+        best_sym, best_df, best_divs = max(
+            found,
+            key=lambda item: (
+                1 if len(item[1]) >= 5 else 0,
+                str(item[1]["date"].iloc[-1]),
+                1 if item[0].endswith(".NS") else 0,
+                len(item[1]),
+            ),
+        )
+
+    best_latest = str(best_df["date"].iloc[-1]) if not best_df.empty else None
+    need_nse_check = (
+        not nse_blocked
+        and (
+            is_thin_or_fallback
+            or best_df.empty
+            or len(best_df) < 5
+            or (best_latest is not None and best_latest < fresh_cutoff)
+            or (prev_ticker is not None and "(NSE)" in prev_ticker)
+        )
+    )
+
+    if need_nse_check:
+        nse_df, blocked = _fetch_nse_historical_prices(
+            nse_symbol=entry.nse_symbol,
+            nse_series=entry.nse_series,
+            start_dt=start_dt,
+            end_dt=today,
+            session=nse_session,
+            max_chunks=2,
+            polite_delay_sec=0.35,
+        )
+        if blocked:
+            nse_blocked = True
+            logger.warning(
+                "NSE historical API returned HTTP 403/timeout for %s (common on cloud runners); "
+                "preserving existing DB rows and using yfinance candidates where available.",
+                entry.trust_id,
+            )
+        elif not nse_df.empty:
+            nse_latest = str(nse_df["date"].iloc[-1])
+            nse_is_deeper = len(nse_df) >= 5 and len(best_df) < 5
+            prefer_nse = (
+                best_df.empty
+                or nse_is_deeper
+                or nse_latest > (best_latest or "")
+                or (
+                    nse_latest == best_latest
+                    and prev_ticker is not None
+                    and "(NSE)" in prev_ticker
+                )
+            )
+            if prefer_nse:
+                merged_df = nse_df.copy()
+                # If a yfinance candidate has an even newer trading day than NSE EOD, append it
+                if not best_df.empty:
+                    newer_yf = best_df[best_df["date"] > nse_latest]
+                    if not newer_yf.empty:
+                        merged_df = (
+                            pd.concat([merged_df, newer_yf], ignore_index=True)
+                            .drop_duplicates(subset=["date"], keep="last")
+                            .sort_values("date")
+                            .reset_index(drop=True)
+                        )
+                best_sym = f"{entry.nse_symbol}.NS (NSE)"
+                best_df = merged_df
+                logger.info(
+                    "  NSE historical API fetched %d recent row(s) for %s (latest %s).",
+                    len(best_df),
+                    entry.trust_id,
+                    best_df["date"].iloc[-1],
+                )
+
+    if best_df.empty or best_sym is None:
+        return (
+            prev_ticker,
+            str(prev_state.get("ticker_status") or "UNRESOLVED"),
+            pd.DataFrame(),
+            [],
+            nse_blocked,
+        )
+
+    # Do not replace a known multi-day active_ticker (e.g. CAPINVIT.NS (NSE)) with a 1-row stub
+    if len(best_df) < 5 and prev_ticker:
+        best_sym = prev_ticker
+
+    status = "ACTIVE" if best_sym == entry.primary_ticker else "FALLBACK"
+    return best_sym, status, best_df, best_divs, nse_blocked
+
+
+def _resolve_full_prices(
     entry: TrustRegistryEntry,
     start_dt: date,
     end_dt: date,
     nse_session: requests.Session,
-) -> TrustIngestionResult:
-    """Evaluate ALL candidate tickers and choose the deepest valid price history.
-
-    Selection rules:
-    1. Probe every symbol in `entry.candidate_tickers` on `yfinance` (never
-       stopping early on thin 1-5 row results).
-    2. Select the symbol with the highest valid trading-day count, preferring
-       `.NS` over `.BO` whenever a `.NS` candidate achieves at least 90% of
-       the maximum row count across all candidates.
-    3. If the best `yfinance` candidate still has fewer than 20 rows, query
-       NSE India's historical equity API (`historicalOR/cm/equity`) as a
-       resilient fallback for thinly traded InvITs.
-    """
+    nse_blocked: bool,
+) -> Tuple[Optional[str], str, pd.DataFrame, List[Tuple[str, float]], bool]:
+    """Evaluate ALL candidate tickers over 5Y lookback and pick deepest valid history."""
     start_str = start_dt.isoformat()
     end_str = (end_dt + timedelta(days=2)).isoformat()
 
     candidates: List[Tuple[str, pd.DataFrame, List[Tuple[str, float]]]] = []
     for sym in entry.candidate_tickers:
-        df, divs = _fetch_single_yf_ticker(sym, start_str, end_str)
+        df, divs = _fetch_single_yf_ticker(sym, start_str=start_str, end_str=end_str)
         if not df.empty:
             candidates.append((sym, df, divs))
 
@@ -486,9 +683,6 @@ def resolve_trust_prices(
             for item in candidates
             if len(item[1]) >= int(max_rows * NS_OVER_BO_ROW_TOLERANCE)
         ]
-
-        # Among comparable candidates (within 10% of max rows):
-        # prefer .NS over .BO, then higher row count, then most recent date.
         best_sym, best_df, best_divs = max(
             comparable,
             key=lambda item: (
@@ -498,8 +692,7 @@ def resolve_trust_prices(
             ),
         )
 
-    # Optional NSE historical equity API fallback for thinly traded trusts
-    if len(best_df) < MIN_YF_ROWS_BEFORE_NSE_FALLBACK:
+    if len(best_df) < MIN_YF_ROWS_BEFORE_NSE_FALLBACK and not nse_blocked:
         logger.info(
             "  yfinance returned only %d row(s) for %s; querying NSE historical API (%s/%s)...",
             len(best_df),
@@ -507,14 +700,20 @@ def resolve_trust_prices(
             entry.nse_symbol,
             entry.nse_series,
         )
-        nse_hist_df = _fetch_nse_historical_prices(
+        nse_hist_df, blocked = _fetch_nse_historical_prices(
             nse_symbol=entry.nse_symbol,
             nse_series=entry.nse_series,
             start_dt=start_dt,
             end_dt=end_dt,
             session=nse_session,
         )
-        if len(nse_hist_df) > len(best_df):
+        if blocked:
+            nse_blocked = True
+            logger.warning(
+                "NSE historical API blocked/timed out for %s; keeping yfinance/existing data.",
+                entry.trust_id,
+            )
+        elif len(nse_hist_df) > len(best_df):
             best_sym = f"{entry.nse_symbol}.NS (NSE)"
             best_df = nse_hist_df
             logger.info(
@@ -526,34 +725,10 @@ def resolve_trust_prices(
             )
 
     if best_df.empty or best_sym is None:
-        return TrustIngestionResult(
-            trust_id=entry.trust_id,
-            name=entry.name,
-            short_name=entry.short_name,
-            primary_ticker=entry.primary_ticker,
-            active_ticker=None,
-            ticker_status="UNRESOLVED",
-            history_df=pd.DataFrame(),
-            yf_dividends=[],
-            price_row_count=0,
-            earliest_date=None,
-            latest_date=None,
-        )
+        return None, "UNRESOLVED", pd.DataFrame(), [], nse_blocked
 
     status = "ACTIVE" if best_sym == entry.primary_ticker else "FALLBACK"
-    return TrustIngestionResult(
-        trust_id=entry.trust_id,
-        name=entry.name,
-        short_name=entry.short_name,
-        primary_ticker=entry.primary_ticker,
-        active_ticker=best_sym,
-        ticker_status=status,
-        history_df=best_df,
-        yf_dividends=best_divs,
-        price_row_count=len(best_df),
-        earliest_date=str(best_df["date"].iloc[0]),
-        latest_date=str(best_df["date"].iloc[-1]),
-    )
+    return best_sym, status, best_df, best_divs, nse_blocked
 
 
 # ---------------------------------------------------------------------------
@@ -566,17 +741,11 @@ def reconcile_distributions_3tier(
     yf_dividends: List[Tuple[str, float]],
     dedup_window_days: int = DEDUP_WINDOW_DAYS,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """Reconcile distributions using strict 3-tier waterfall priority:
+    """Reconcile candidate distributions using strict 3-tier waterfall priority:
 
     1. Priority 1: Official NSE Corporate Actions API (`source = "nse_corp_actions"`).
     2. Priority 2: Curated `trust_profiles.json` (`source = "trust_profiles"`).
     3. Priority 3: `yfinance` `.dividends` (`source = "yfinance"`).
-
-    Any lower-priority record whose `ex_date` falls within +/-10 calendar days
-    of a higher-priority record is deduplicated. When an NSE record matches a
-    curated JSON record within +/-10 days, we optionally borrow the human
-    quarter label (e.g. `Q2 FY27`) while strictly preserving NSE amounts,
-    tax splits, ex-date, record-date, and raw disclosure text.
     """
     reconciled: List[Dict[str, Any]] = []
     accepted_dates: List[date] = []
@@ -590,7 +759,6 @@ def reconcile_distributions_3tier(
     # --- Tier 1: Official NSE Corporate Actions API ---
     for rec in sorted(nse_records, key=lambda r: r.ex_date):
         ex_dt = datetime.strptime(rec.ex_date, "%Y-%m-%d").date()
-        # Borrow quarter tag from matching JSON entry if within +/-10d (metadata only)
         matched_quarter: Optional[str] = None
         for j_dt, j_item in json_parsed:
             if abs((ex_dt - j_dt).days) <= dedup_window_days:
@@ -667,17 +835,161 @@ def reconcile_distributions_3tier(
 
 
 # ---------------------------------------------------------------------------
-# Persistence & Orchestration
+# Non-Destructive SQLite Upsert Persistence
 # ---------------------------------------------------------------------------
-def persist_trust_bundle(
+def _upsert_distributions_safe(
+    conn: sqlite3.Connection,
+    trust_id: str,
+    incoming_dists: List[Dict[str, Any]],
+    dedup_window_days: int = DEDUP_WINDOW_DAYS,
+) -> Dict[str, int]:
+    """Non-destructive priority-preserving upsert for `distributions`.
+
+    Guarantees:
+    - NEVER wipes or drops existing rows.
+    - NEVER overwrites an existing `source = 'nse_corp_actions'` row with a
+      lower-priority `trust_profiles` or `yfinance` record within +/-10 days.
+    - Only inserts new payouts outside +/-10d of equal/higher-priority rows,
+      or upgrades an existing lower-priority row in place (1-for-1) when a
+      strictly higher-priority source arrives.
+    """
+    existing_rows = conn.execute(
+        """
+        SELECT ex_date, source, quarter
+        FROM distributions
+        WHERE trust_id = ?
+        """,
+        (trust_id,),
+    ).fetchall()
+
+    # In-memory map of currently persisted rows: ex_date -> (date_obj, source, priority, quarter)
+    persisted: Dict[str, Tuple[date, str, int, Optional[str]]] = {}
+    for ex_str, src, qtr in existing_rows:
+        persisted[str(ex_str)] = (
+            datetime.strptime(str(ex_str), "%Y-%m-%d").date(),
+            str(src),
+            DIST_SOURCE_PRIORITY.get(str(src), 0),
+            qtr,
+        )
+
+    upsert_sql = """
+        INSERT OR REPLACE INTO distributions (
+            trust_id, ex_date, amount_inr, interest_inr, dividend_inr,
+            capital_repayment_inr, other_inr, quarter, record_date,
+            raw_disclosure_text, source
+        ) VALUES (
+            :trust_id, :ex_date, :amount_inr, :interest_inr, :dividend_inr,
+            :capital_repayment_inr, :other_inr, :quarter, :record_date,
+            :raw_disclosure_text, :source
+        )
+    """
+
+    for cand in sorted(
+        incoming_dists,
+        key=lambda r: (-DIST_SOURCE_PRIORITY.get(str(r["source"]), 0), r["ex_date"]),
+    ):
+        cand_ex = str(cand["ex_date"])
+        cand_dt = datetime.strptime(cand_ex, "%Y-%m-%d").date()
+        cand_src = str(cand["source"])
+        cand_prio = DIST_SOURCE_PRIORITY.get(cand_src, 0)
+
+        nearby = [
+            (ex_k, info)
+            for ex_k, info in persisted.items()
+            if abs((cand_dt - info[0]).days) <= dedup_window_days
+        ]
+
+        if not nearby:
+            conn.execute(upsert_sql, cand)
+            persisted[cand_ex] = (cand_dt, cand_src, cand_prio, cand.get("quarter"))
+            continue
+
+        # Never touch or duplicate when any nearby existing row has higher priority
+        if any(info[2] > cand_prio for _, info in nearby):
+            continue
+
+        # Exact date match with equal priority -> safe in-place refresh (preserve quarter if missing)
+        if cand_ex in persisted and persisted[cand_ex][2] == cand_prio:
+            row_payload = dict(cand)
+            if not row_payload.get("quarter") and persisted[cand_ex][3]:
+                row_payload["quarter"] = persisted[cand_ex][3]
+            conn.execute(upsert_sql, row_payload)
+            persisted[cand_ex] = (
+                cand_dt,
+                cand_src,
+                cand_prio,
+                row_payload.get("quarter"),
+            )
+            continue
+
+        # Nearby row of equal priority on a slightly different date -> skip to avoid duplicates
+        if any(info[2] == cand_prio for _, info in nearby):
+            continue
+
+        # All nearby rows have strictly LOWER priority -> upgrade the single closest row 1-for-1
+        closest_ex, closest_info = min(
+            nearby, key=lambda pair: abs((cand_dt - pair[1][0]).days)
+        )
+        row_payload = dict(cand)
+        if not row_payload.get("quarter") and closest_info[3]:
+            row_payload["quarter"] = closest_info[3]
+
+        if closest_ex == cand_ex:
+            conn.execute(upsert_sql, row_payload)
+        else:
+            # Update primary key row cleanly in 1-for-1 replacement (count never decreases)
+            conn.execute(
+                "DELETE FROM distributions WHERE trust_id = ? AND ex_date = ?",
+                (trust_id, closest_ex),
+            )
+            conn.execute(upsert_sql, row_payload)
+            persisted.pop(closest_ex, None)
+
+        persisted[cand_ex] = (
+            cand_dt,
+            cand_src,
+            cand_prio,
+            row_payload.get("quarter"),
+        )
+
+    # Re-read authoritative source counts from SQLite
+    counts = {"nse_corp_actions": 0, "trust_profiles": 0, "yfinance": 0}
+    for src, cnt in conn.execute(
+        "SELECT source, COUNT(*) FROM distributions WHERE trust_id = ? GROUP BY source",
+        (trust_id,),
+    ).fetchall():
+        if src in counts:
+            counts[src] = int(cnt)
+    return counts
+
+
+def persist_trust_bundle_incremental(
     conn: sqlite3.Connection,
     entry: TrustRegistryEntry,
     profile: Dict[str, Any],
-    resolution: TrustIngestionResult,
+    active_ticker: Optional[str],
+    ticker_status: str,
+    fetched_df: pd.DataFrame,
     reconciled_dists: List[Dict[str, Any]],
     updated_utc: str,
-) -> None:
-    """Idempotently upsert one trust's metadata, daily prices, and distributions."""
+    prev_state: Dict[str, Any],
+    fetch_succeeded: bool,
+) -> TrustIngestionResult:
+    """Non-destructively upsert trust metadata, daily prices, and distributions."""
+    prev_price_count = int(prev_state.get("price_row_count") or 0)
+    prev_latest_date = prev_state.get("latest_price_date")
+    prev_latest_price = prev_state.get("latest_price_inr")
+    prev_updated_utc = str(prev_state.get("last_updated_utc") or updated_utc)
+
+    # Ensure parent trust row exists BEFORE upserting child rows (foreign key integrity)
+    effective_updated_utc = updated_utc if fetch_succeeded else prev_updated_utc
+    effective_ticker = active_ticker or prev_state.get("active_ticker")
+    effective_status = (
+        ticker_status
+        if fetch_succeeded
+        else str(prev_state.get("ticker_status") or ticker_status)
+    )
+
     conn.execute(
         """
         INSERT INTO trusts (
@@ -716,11 +1028,8 @@ def persist_trust_bundle(
             portfolio_summary = excluded.portfolio_summary,
             data_source_note = excluded.data_source_note,
             primary_ticker = excluded.primary_ticker,
-            active_ticker = excluded.active_ticker,
+            active_ticker = COALESCE(excluded.active_ticker, trusts.active_ticker),
             ticker_status = excluded.ticker_status,
-            price_row_count = excluded.price_row_count,
-            earliest_price_date = excluded.earliest_price_date,
-            latest_price_date = excluded.latest_price_date,
             last_updated_utc = excluded.last_updated_utc
         """,
         {
@@ -743,17 +1052,17 @@ def persist_trust_bundle(
             "portfolio_summary": profile["portfolio_summary"],
             "data_source_note": profile["data_source_note"],
             "primary_ticker": entry.primary_ticker,
-            "active_ticker": resolution.active_ticker,
-            "ticker_status": resolution.ticker_status,
-            "price_row_count": resolution.price_row_count,
-            "earliest_price_date": resolution.earliest_date,
-            "latest_price_date": resolution.latest_date,
-            "last_updated_utc": updated_utc,
+            "active_ticker": effective_ticker,
+            "ticker_status": effective_status,
+            "price_row_count": prev_price_count,
+            "earliest_price_date": prev_state.get("earliest_price_date"),
+            "latest_price_date": prev_latest_date,
+            "last_updated_utc": effective_updated_utc,
         },
     )
 
-    conn.execute("DELETE FROM daily_prices WHERE trust_id = ?", (entry.trust_id,))
-    if not resolution.history_df.empty:
+    # Non-destructive upsert into daily_prices (NEVER delete existing rows)
+    if not fetched_df.empty:
         price_rows = [
             (
                 entry.trust_id,
@@ -765,111 +1074,366 @@ def persist_trust_bundle(
                 None if pd.isna(r["adj_close"]) else float(r["adj_close"]),
                 None if pd.isna(r["volume"]) else int(r["volume"]),
             )
-            for _, r in resolution.history_df.iterrows()
+            for _, r in fetched_df.iterrows()
         ]
         conn.executemany(
             """
-            INSERT INTO daily_prices (
+            INSERT OR REPLACE INTO daily_prices (
                 trust_id, date, open, high, low, close, adj_close, volume
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             price_rows,
         )
 
-    conn.execute("DELETE FROM distributions WHERE trust_id = ?", (entry.trust_id,))
-    if reconciled_dists:
-        conn.executemany(
-            """
-            INSERT INTO distributions (
-                trust_id, ex_date, amount_inr, interest_inr, dividend_inr,
-                capital_repayment_inr, other_inr, quarter, record_date,
-                raw_disclosure_text, source
-            ) VALUES (
-                :trust_id, :ex_date, :amount_inr, :interest_inr, :dividend_inr,
-                :capital_repayment_inr, :other_inr, :quarter, :record_date,
-                :raw_disclosure_text, :source
+    # Recompute authoritative price bounds & count directly from SQLite
+    cnt_row = conn.execute(
+        """
+        SELECT COUNT(*), MIN(date), MAX(date)
+        FROM daily_prices
+        WHERE trust_id = ?
+        """,
+        (entry.trust_id,),
+    ).fetchone()
+    new_price_count = int(cnt_row[0]) if cnt_row else 0
+    new_earliest = cnt_row[1] if cnt_row else None
+    new_latest = cnt_row[2] if cnt_row else None
+
+    latest_close_row = conn.execute(
+        """
+        SELECT close
+        FROM daily_prices
+        WHERE trust_id = ?
+        ORDER BY date DESC
+        LIMIT 1
+        """,
+        (entry.trust_id,),
+    ).fetchone()
+    new_latest_price = float(latest_close_row[0]) if latest_close_row else None
+
+    conn.execute(
+        """
+        UPDATE trusts
+        SET price_row_count = ?,
+            earliest_price_date = ?,
+            latest_price_date = ?
+        WHERE trust_id = ?
+        """,
+        (new_price_count, new_earliest, new_latest, entry.trust_id),
+    )
+
+    # Non-destructive priority upsert into distributions
+    dist_counts = _upsert_distributions_safe(
+        conn=conn,
+        trust_id=entry.trust_id,
+        incoming_dists=reconciled_dists,
+    )
+    total_dists = sum(dist_counts.values())
+
+    return TrustIngestionResult(
+        trust_id=entry.trust_id,
+        name=entry.name,
+        short_name=entry.short_name,
+        primary_ticker=entry.primary_ticker,
+        active_ticker=effective_ticker,
+        ticker_status=effective_status,
+        history_df=fetched_df,
+        yf_dividends=[],
+        price_row_count=new_price_count,
+        earliest_date=new_earliest,
+        latest_date=new_latest,
+        latest_price_inr=new_latest_price,
+        prev_latest_date=prev_latest_date,
+        prev_latest_price_inr=prev_latest_price,
+        rows_added=new_price_count - prev_price_count,
+        fetch_succeeded=fetch_succeeded,
+        nse_dist_count=dist_counts["nse_corp_actions"],
+        json_dist_count=dist_counts["trust_profiles"],
+        yf_dist_count=dist_counts["yfinance"],
+        total_dist_count=total_dists,
+    )
+
+
+def _snapshot_existing_db(
+    conn: sqlite3.Connection,
+) -> Tuple[int, int, int, Dict[str, Dict[str, Any]]]:
+    """Snapshot pre-run row counts and per-trust state for guardrails & audit diffs."""
+    prev_prices_total = int(
+        conn.execute("SELECT COUNT(*) FROM daily_prices").fetchone()[0]
+    )
+    prev_dists_total = int(
+        conn.execute("SELECT COUNT(*) FROM distributions").fetchone()[0]
+    )
+    prev_nse_dists_total = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM distributions WHERE source = 'nse_corp_actions'"
+        ).fetchone()[0]
+    )
+
+    per_trust: Dict[str, Dict[str, Any]] = {}
+    rows = conn.execute(
+        """
+        SELECT t.trust_id, t.active_ticker, t.ticker_status, t.price_row_count,
+               t.earliest_price_date, t.latest_price_date, t.last_updated_utc,
+               (
+                   SELECT dp.close
+                   FROM daily_prices dp
+                   WHERE dp.trust_id = t.trust_id
+                   ORDER BY dp.date DESC
+                   LIMIT 1
+               ) AS latest_close
+        FROM trusts t
+        """
+    ).fetchall()
+    for r in rows:
+        per_trust[str(r[0])] = {
+            "active_ticker": r[1],
+            "ticker_status": r[2],
+            "price_row_count": int(r[3] or 0),
+            "earliest_price_date": r[4],
+            "latest_price_date": r[5],
+            "last_updated_utc": r[6],
+            "latest_price_inr": float(r[7]) if r[7] is not None else None,
+        }
+    return prev_prices_total, prev_dists_total, prev_nse_dists_total, per_trust
+
+
+def fetch_data(
+    mode: str = "daily",
+    db_path: Path = DB_PATH,
+    profiles_path: Path = PROFILES_PATH,
+) -> List[TrustIngestionResult]:
+    """Execute the safe incremental (`daily`) or `full` SQLite ingestion pipeline.
+
+    Enforces pre-commit row-count guardrails so neither `daily_prices` nor
+    `distributions` (nor `nse_corp_actions` rows) can ever decrease.
+    """
+    if mode not in {"daily", "full"}:
+        raise ValueError(f"Unsupported mode {mode!r}; expected 'daily' or 'full'.")
+
+    profiles = load_and_validate_profiles(profiles_path)
+    universe = get_universe()
+
+    today = date.today()
+    full_start_dt = today - timedelta(days=LOOKBACK_YEARS * 365 + 7)
+    updated_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    logger.info("Starting fetch_data pipeline (mode=%s, today=%s)...", mode, today.isoformat())
+    nse_session = create_nse_session(timeout=8.0)
+    nse_blocked = False
+    nse_corp_failures = 0
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    results: List[TrustIngestionResult] = []
+
+    conn = sqlite3.connect(db_path)
+    try:
+        init_db(conn)
+        (
+            prev_prices_total,
+            prev_dists_total,
+            prev_nse_dists_total,
+            prev_per_trust,
+        ) = _snapshot_existing_db(conn)
+
+        for idx, entry in enumerate(universe):
+            prev_state = prev_per_trust.get(entry.trust_id, {})
+            logger.info(
+                "Processing %-10s (mode=%s, prev_latest=%s)...",
+                entry.trust_id,
+                mode,
+                prev_state.get("latest_price_date") or "NONE",
             )
-            """,
-            reconciled_dists,
+
+            # 1. Fetch daily prices
+            if mode == "daily":
+                (
+                    resolved_ticker,
+                    ticker_status,
+                    fetched_df,
+                    yf_divs,
+                    nse_blocked,
+                ) = _resolve_daily_prices(
+                    entry=entry,
+                    today=today,
+                    nse_session=nse_session,
+                    nse_blocked=nse_blocked,
+                    prev_state=prev_state,
+                )
+            else:
+                (
+                    resolved_ticker,
+                    ticker_status,
+                    fetched_df,
+                    yf_divs,
+                    nse_blocked,
+                ) = _resolve_full_prices(
+                    entry=entry,
+                    start_dt=full_start_dt,
+                    end_dt=today,
+                    nse_session=nse_session,
+                    nse_blocked=nse_blocked,
+                )
+
+            fetch_succeeded = not fetched_df.empty
+
+            # 2. Fetch official NSE Corporate Actions (graceful skip if cloud IP blocked)
+            nse_dists: List[NSEDistributionRecord] = []
+            if not nse_blocked:
+                if idx > 0:
+                    time.sleep(0.45)
+                nse_dists = fetch_nse_distributions_for_symbol(
+                    trust_id=entry.trust_id,
+                    nse_symbol=entry.nse_symbol,
+                    session=nse_session,
+                    timeout=8.0,
+                    max_retries=1 if mode == "daily" else 2,
+                )
+                if not nse_dists:
+                    nse_corp_failures += 1
+                    if mode == "daily" and nse_corp_failures >= 3:
+                        nse_blocked = True
+                        logger.warning(
+                            "NSE Corporate Actions unreachable for 3 consecutive symbols; "
+                            "skipping remaining NSE calls in daily mode and keeping existing DB records intact."
+                        )
+                else:
+                    nse_corp_failures = 0
+
+            # 3. Reconcile incoming candidates (existing NSE rows are protected in SQLite upsert)
+            profile = profiles[entry.trust_id]
+            reconciled, _ = reconcile_distributions_3tier(
+                trust_id=entry.trust_id,
+                nse_records=nse_dists,
+                json_distributions=profile["quarterly_distributions"],
+                yf_dividends=yf_divs,
+            )
+
+            # 4. Non-destructive upsert into SQLite
+            res = persist_trust_bundle_incremental(
+                conn=conn,
+                entry=entry,
+                profile=profile,
+                active_ticker=resolved_ticker,
+                ticker_status=ticker_status,
+                fetched_df=fetched_df,
+                reconciled_dists=reconciled,
+                updated_utc=updated_utc,
+                prev_state=prev_state,
+                fetch_succeeded=fetch_succeeded,
+            )
+            results.append(res)
+
+        # 5. Pre-commit Row-Count Safety Guardrails
+        after_prices_total = int(
+            conn.execute("SELECT COUNT(*) FROM daily_prices").fetchone()[0]
         )
+        after_dists_total = int(
+            conn.execute("SELECT COUNT(*) FROM distributions").fetchone()[0]
+        )
+        after_nse_dists_total = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM distributions WHERE source = 'nse_corp_actions'"
+            ).fetchone()[0]
+        )
+
+        if (
+            after_prices_total < prev_prices_total
+            or after_dists_total < prev_dists_total
+            or after_nse_dists_total < prev_nse_dists_total
+        ):
+            conn.rollback()
+            raise RuntimeError(
+                "DATA INTEGRITY GUARDRAIL ABORT: Row counts decreased during update! "
+                f"daily_prices: {prev_prices_total} -> {after_prices_total}, "
+                f"distributions: {prev_dists_total} -> {after_dists_total}, "
+                f"nse_corp_actions: {prev_nse_dists_total} -> {after_nse_dists_total}. "
+                "Transaction rolled back."
+            )
+
+        conn.commit()
+        logger.info(
+            "Guardrail OK -> daily_prices: %d -> %d (+%d) | distributions: %d -> %d (+%d) | "
+            "nse_corp_actions preserved: %d -> %d",
+            prev_prices_total,
+            after_prices_total,
+            after_prices_total - prev_prices_total,
+            prev_dists_total,
+            after_dists_total,
+            after_dists_total - prev_dists_total,
+            prev_nse_dists_total,
+            after_nse_dists_total,
+        )
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    logger.info("SQLite ingestion complete (mode=%s) -> %s", mode, db_path)
+    return results
 
 
 def run_ingestion(
     db_path: Path = DB_PATH,
     profiles_path: Path = PROFILES_PATH,
+    mode: str = "daily",
 ) -> List[TrustIngestionResult]:
-    """Execute the full idempotent ingestion pipeline and return audit summaries."""
-    profiles = load_and_validate_profiles(profiles_path)
-    universe = get_universe()
-
-    today = date.today()
-    start_dt = today - timedelta(days=LOOKBACK_YEARS * 365 + 7)
-    updated_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    nse_session = create_nse_session()
-
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    results: List[TrustIngestionResult] = []
-
-    with sqlite3.connect(db_path) as conn:
-        init_db(conn)
-        for idx, entry in enumerate(universe):
-            logger.info("Processing %-10s (%s)...", entry.trust_id, entry.primary_ticker)
-
-            # 1. Resolve daily prices (all yfinance candidates + NSE historical fallback)
-            resolution = resolve_trust_prices(
-                entry=entry,
-                start_dt=start_dt,
-                end_dt=today,
-                nse_session=nse_session,
-            )
-
-            # 2. Fetch official NSE Corporate Actions distributions (polite pacing)
-            if idx > 0:
-                time.sleep(0.55)
-            nse_dists = fetch_nse_distributions_for_symbol(
-                trust_id=entry.trust_id,
-                nse_symbol=entry.nse_symbol,
-                session=nse_session,
-            )
-
-            # 3. 3-tier waterfall reconciliation
-            profile = profiles[entry.trust_id]
-            reconciled, counts = reconcile_distributions_3tier(
-                trust_id=entry.trust_id,
-                nse_records=nse_dists,
-                json_distributions=profile["quarterly_distributions"],
-                yf_dividends=resolution.yf_dividends,
-            )
-            resolution.nse_dist_count = counts["nse_corp_actions"]
-            resolution.json_dist_count = counts["trust_profiles"]
-            resolution.yf_dist_count = counts["yfinance"]
-            resolution.total_dist_count = len(reconciled)
-
-            persist_trust_bundle(
-                conn=conn,
-                entry=entry,
-                profile=profile,
-                resolution=resolution,
-                reconciled_dists=reconciled,
-                updated_utc=updated_utc,
-            )
-            results.append(resolution)
-        conn.commit()
-
-    logger.info("SQLite ingestion complete -> %s", db_path)
-    return results
+    """Backward-compatible wrapper around `fetch_data`."""
+    return fetch_data(mode=mode, db_path=db_path, profiles_path=profiles_path)
 
 
 # ---------------------------------------------------------------------------
-# Verification Reports (Table A & Table B)
+# Verification Reports (Incremental Delta Summary + Table A/B)
 # ---------------------------------------------------------------------------
+def print_daily_summary_table(
+    results: List[TrustIngestionResult],
+    db_path: Path = DB_PATH,
+) -> None:
+    """Print clean incremental update summary showing prev -> new dates, prices & deltas."""
+    header = (
+        f"{'Trust':<18} | {'Active Ticker':<19} | {'Prev Date':<10} | "
+        f"{'New Date':<10} | {'New Close (₹)':>13} | {'Rows +':>6} | "
+        f"{'Price Rows':>10} | {'NSE':>3} | {'Dists':>5}"
+    )
+    sep = "-" * len(header)
+    print("\n" + "=" * len(header))
+    print("INCREMENTAL PRICE & DISTRIBUTION UPDATE SUMMARY")
+    print("=" * len(header))
+    print(header)
+    print(sep)
+
+    total_added = 0
+    total_nse = 0
+    total_dists = 0
+    total_prices = 0
+    for res in results:
+        total_added += res.rows_added
+        total_nse += res.nse_dist_count
+        total_dists += res.total_dist_count
+        total_prices += res.price_row_count
+        price_str = (
+            f"₹{res.latest_price_inr:,.2f}" if res.latest_price_inr is not None else "N/A"
+        )
+        print(
+            f"{res.short_name:<18} | {(res.active_ticker or 'NONE'):<19} | "
+            f"{(res.prev_latest_date or 'N/A'):<10} | {(res.latest_date or 'N/A'):<10} | "
+            f"{price_str:>13} | {res.rows_added:>+6d} | "
+            f"{res.price_row_count:>10d} | {res.nse_dist_count:>3d} | {res.total_dist_count:>5d}"
+        )
+
+    print(sep)
+    print(
+        f"TOTALS: {len(results)} trusts | +{total_added} price rows added "
+        f"(total {total_prices:,}) | NSE distributions preserved: {total_nse} / {total_dists} total"
+    )
+    print("=" * len(header))
+
+
 def print_verification_tables(
     results: List[TrustIngestionResult],
     db_path: Path = DB_PATH,
 ) -> None:
     """Print Table A (ticker & 3-tier distribution audit) and Table B (NSE sample)."""
-    # Table A
     header_a = (
         f"{'Trust':<20} | {'Resolved Ticker':<20} | {'Status':<8} | "
         f"{'Price Rows':>10} | {'Earliest':<10} | {'Latest':<10} | "
@@ -910,7 +1474,6 @@ def print_verification_tables(
             f"{MIN_HEALTHY_TRADING_DAYS} trading days."
         )
 
-    # Table B: Latest 5 NSE-parsed distributions from SQLite
     with sqlite3.connect(db_path) as conn:
         sample_df = pd.read_sql_query(
             """
@@ -955,10 +1518,28 @@ def print_verification_tables(
     print(sep_b)
 
 
-def main() -> None:
-    """CLI entrypoint for `python -m src.fetch_data`."""
-    results = run_ingestion()
-    print_verification_tables(results)
+def main(argv: Optional[List[str]] = None) -> None:
+    """CLI entrypoint for `python -m src.fetch_data [--mode daily|full]`."""
+    parser = argparse.ArgumentParser(
+        description="Safe incremental/full SQLite ingestion for Listed Indian REITs & InvITs."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("daily", "full"),
+        default="daily",
+        help="Ingestion mode: 'daily' (default, 30-day non-destructive upsert) or 'full' (5Y backfill upsert).",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        results = fetch_data(mode=args.mode)
+    except Exception as exc:
+        logger.error("fetch_data failed: %s", exc)
+        sys.exit(1)
+
+    print_daily_summary_table(results)
+    if args.mode == "full":
+        print_verification_tables(results)
 
 
 if __name__ == "__main__":
